@@ -118,7 +118,7 @@ window.CONFIG = {
   minutosBloqueoInactividad: 15,   // 15 min sin usar la app (abierta o cerrada): pide huella o PIN
 };
 </script>
-<script data-version="1.5.0-20261128212849">// id: core.vigia · tipo: proceso_base · módulo: core · deps: core.configuracion
+<script data-version="1.6.0-20261128215211">// id: core.vigia · tipo: proceso_base · módulo: core · deps: core.configuracion
 // Si la app no arranca: muestra qué pasó con botón "Reparar" (borra caché y recarga) y avisa el error al servidor
 // (tabla errores_app) para poder arreglarlo sin pedirle nada al dueño. Se repara sola 1 vez por versión.
 (function (raiz) {
@@ -501,7 +501,7 @@ window.crearClienteSupabase = function (cfg) {
   const n = (x) => Number(x || 0);
   // Gastos y sueldos sin concepto (gastos generales, tickets sin concepto, sueldos por semana): cuentan en el total de la obra.
   function sinConcepto(gastos, sueldos) {
-    const xs = [...(gastos || []), ...(sueldos || [])].filter((x) => !x.concepto_id);
+    const xs = [...(gastos || []).filter((g) => g.cobrable !== false), ...(sueldos || [])].filter((x) => !x.concepto_id); // ajeno a la obra no cuenta
     const suma = (e) => xs.filter((x) => x.estado === e).reduce((s, x) => s + n(x.monto), 0);
     return { comprometido: suma('comprometido'), pagado: suma('pagado') };
   }
@@ -526,14 +526,14 @@ window.crearClienteSupabase = function (cfg) {
   const dinero = (x) => '$' + Math.round(n(x)).toLocaleString('en-US');
   function resumenSemana(d) {
     const enSemana = (f) => f >= d.desde && f <= d.hasta;
-    const gs = (d.gastos || []).filter((g) => enSemana(g.fecha)), ss = (d.sueldos || []).filter((s) => enSemana(s.fecha));
+    const gs = (d.gastos || []).filter((g) => g.cobrable !== false && enSemana(g.fecha)), ss = (d.sueldos || []).filter((s) => enSemana(s.fecha));
     const gastos = gs.reduce((s, x) => s + n(x.monto), 0), sueldos = ss.reduce((s, x) => s + n(x.monto), 0);
     const cMap = Object.fromEntries((d.conceptos || []).map((c) => [c.id, c]));
     const presupuesto = (d.conceptos || []).reduce((s, c) => s + n(c.importe), 0);
     const avs = (d.avances || []).filter((a) => enSemana(a.fecha));
     const avanceValor = avs.reduce((s, a) => s + n(a.cantidad) * n((cMap[a.concepto_id] || {}).precio_unitario), 0);
     const avancePct = presupuesto > 0 ? (100 * avanceValor) / presupuesto : 0;
-    const porPagar = [...(d.gastos || []), ...(d.sueldos || [])].filter((x) => x.estado === 'comprometido').reduce((s, x) => s + n(x.monto), 0);
+    const porPagar = [...(d.gastos || []).filter((g) => g.cobrable !== false), ...(d.sueldos || [])].filter((x) => x.estado === 'comprometido').reduce((s, x) => s + n(x.monto), 0);
     const alertas = (d.alertas || []).map((f) => f.concepto || f.nombre).filter(Boolean);
     const texto = [`*${d.obra || 'Obra'}* · semana ${d.etiqueta || d.desde + ' a ' + d.hasta}`,
       `Gastado: ${dinero(gastos + sueldos)} (gastos ${dinero(gastos)}, sueldos ${dinero(sueldos)})`,
@@ -611,10 +611,10 @@ window.crearClienteSupabase = function (cfg) {
 
     async function ir(v, p) {
       vista = v; params = p || {}; menuFab.hidden = true; cuerpo.dataset.vista = v;
-      const base = v === 'gasto_nuevo' ? 'gastos' : ['reporte', 'sueldos', 'bitacora', 'calendario', 'fotos', 'estimaciones', 'obra', 'caja'].includes(v) ? 'mas' : v;
+      const base = v === 'conceptos_importar' ? 'conceptos' : v === 'gasto_nuevo' || v === 'gastos_importar' ? 'gastos' : ['reporte', 'sueldos', 'bitacora', 'calendario', 'fotos', 'estimaciones', 'obra', 'caja'].includes(v) ? 'mas' : v;
       nav.querySelectorAll('[data-ir]').forEach((b) => b.classList.toggle('on', b.dataset.ir === base));
       if (!ctx.obra && v !== 'obra') { vista = 'obra'; params = { nueva: true }; }
-      fab.hidden = !ctx.obra || ['obra', 'mas', 'fotos', 'caja'].includes(vista); mic.hidden = fab.hidden;
+      fab.hidden = !ctx.obra || ['obra', 'mas', 'fotos', 'caja', 'gastos_importar', 'conceptos_importar'].includes(vista); mic.hidden = fab.hidden;
       nav.hidden = !ctx.obra;
       const pantalla = raiz.PANTALLAS[vista];
       cuerpo.replaceChildren(h('p', { class: 'vacio' }, 'Cargando…'));
@@ -738,7 +738,181 @@ window.crearClienteSupabase = function (cfg) {
   };
 })(window);
 </script>
-<script>// id: conceptos.pantalla · tipo: pantalla · módulo: conceptos · deps: conceptos.esquema, reporte.gastado_vs_avance
+<script>// id: gastos.importar · tipo: regla_calculo · módulo: gastos · deps: gastos.esquema, conceptos.esquema
+// Importa gastos desde CSV: fecha (dd/mm/aaaa), concepto, categoria, monto, estado, proveedor, nota.
+// Revisa cada fila (fecha, monto, estado, tipo) y marca duplicados (misma fecha, concepto y monto en la obra).
+(function (raiz) {
+  const base = (s) => String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+  // CSV con comillas, comas dentro de comillas, BOM y saltos \r\n → renglones (listas de celdas), sin renglones vacíos.
+  function leerMatriz(texto) {
+    const t = String(texto || '').replace(/^﻿/, ''), filas = []; let fila = [], campo = '', q = false;
+    for (let i = 0; i < t.length; i++) {
+      const c = t[i];
+      if (q) { if (c === '"') { if (t[i + 1] === '"') { campo += '"'; i++; } else q = false; } else campo += c; }
+      else if (c === '"') q = true;
+      else if (c === ',') { fila.push(campo); campo = ''; }
+      else if (c === '\n' || c === '\r') { if (c === '\r' && t[i + 1] === '\n') i++; fila.push(campo); filas.push(fila); fila = []; campo = ''; }
+      else campo += c;
+    }
+    if (campo !== '' || fila.length) { fila.push(campo); filas.push(fila); }
+    return filas.filter((f) => f.some((x) => x.trim() !== ''));
+  }
+  // CSV → objetos con el encabezado (1.er renglón) como llaves.
+  function leerCSV(texto) {
+    const llenas = leerMatriz(texto);
+    if (!llenas.length) return [];
+    const cab = llenas[0].map(base);
+    return llenas.slice(1).map((f) => Object.fromEntries(cab.map((k, i) => [k, (f[i] || '').trim()])));
+  }
+
+  // dd/mm/aaaa (o aaaa-mm-dd) → aaaa-mm-dd; null si no hay o no es válida.
+  function fechaISO(s) {
+    s = String(s || '').trim(); let d, m, a, x;
+    if ((x = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/))) { d = +x[1]; m = +x[2]; a = +x[3]; if (a < 100) a += 2000; }
+    else if ((x = s.match(/^(\d{4})-(\d{2})-(\d{2})$/))) { a = +x[1]; m = +x[2]; d = +x[3]; }
+    else return null;
+    const f = new Date(Date.UTC(a, m - 1, d));
+    if (f.getUTCFullYear() !== a || f.getUTCMonth() !== m - 1 || f.getUTCDate() !== d) return null;
+    return f.toISOString().slice(0, 10);
+  }
+
+  // "$1,234.50" → 1234.5
+  const monto = (s) => { const n = Number(String(s || '').replace(/[$\s,]/g, '')); return isFinite(n) ? Math.round(n * 100) / 100 : NaN; };
+
+  // Categoría del CSV → tipo de gasto de la lista (por nombre). Ajeno a la obra: se guarda pero no se cobra.
+  const CATEGORIAS = { 'materiales': 'Compras', 'mano de obra': 'Mano de obra', 'subcontrato / servicio': 'Subcontratos', 'ajeno a la obra': 'Otros' };
+  const esAjeno = (cat) => base(cat) === 'ajeno a la obra';
+
+  const llave = (fecha, concepto, m) => [fecha || '', base(concepto), Number(m).toFixed(2)].join('|');
+  // Descripción guardada en gastos.nota: "concepto · nota".
+  const descripcion = (concepto, nota) => [concepto, nota].map((x) => String(x || '').trim()).filter(Boolean).join(' · ') || null;
+  // Concepto de un gasto ya guardado = su nota antes del primer " · ".
+  const conceptoDeNota = (n) => String(n || '').split(' · ')[0];
+
+  // filas: salida de leerCSV. Devuelve filas listas para guardar, errores, duplicados y totales.
+  function prepararImportacion(filas, { obra_id, tipos = [], conceptos = [], existentes = [], fechas = {} } = {}) {
+    const tipoPorNombre = Object.fromEntries(tipos.map((t) => [base(t.valor), t.id]));
+    const conceptoPorNombre = Object.fromEntries(conceptos.map((c) => [base(c.concepto), c.id]));
+    const ya = new Set(existentes.map((g) => llave(g.fecha, conceptoDeNota(g.nota), g.monto)));
+    const vistos = new Set(), faltanTipos = new Set();
+    const salida = filas.map((r, i) => {
+      const errores = [], cat = r.categoria || '';
+      const fecha = fechaISO(r.fecha) || fechas[i] || null;
+      if (!fecha) errores.push(r.fecha ? 'Fecha no válida' : 'Falta la fecha');
+      const m = monto(r.monto);
+      if (!(m > 0)) errores.push('Monto no válido');
+      const estado = base(r.estado);
+      if (estado !== 'pagado' && estado !== 'comprometido') errores.push('Estado no válido');
+      const nombreTipo = CATEGORIAS[base(cat)];
+      if (!nombreTipo) errores.push('Categoría desconocida: ' + cat);
+      const tipo_id = nombreTipo ? tipoPorNombre[base(nombreTipo)] || null : null;
+      if (nombreTipo && !tipo_id) faltanTipos.add(nombreTipo);
+      const k = llave(fecha, r.concepto, m), duplicado = ya.has(k) || vistos.has(k);
+      vistos.add(k);
+      return {
+        n: i + 1, errores, duplicado, categoria: cat, ajeno: esAjeno(cat), fecha_original: r.fecha || '',
+        gasto: { obra_id, concepto_id: conceptoPorNombre[base(r.concepto)] || null, tipo_id, fecha, monto: m, estado,
+          proveedor: (r.proveedor || '').trim() || null, nota: descripcion(r.concepto, r.nota), cobrable: !esAjeno(cat) },
+      };
+    });
+    const validas = salida.filter((f) => !f.errores.length && !f.duplicado);
+    const sumar = (p) => Math.round(validas.filter(p).reduce((s, f) => s + f.gasto.monto, 0) * 100) / 100;
+    const cat = (f) => base(f.categoria);
+    const totales = {
+      materialesServicioPagado: sumar((f) => f.gasto.estado === 'pagado' && (cat(f) === 'materiales' || cat(f) === 'subcontrato / servicio')),
+      manoDeObraPagado: sumar((f) => f.gasto.estado === 'pagado' && cat(f) === 'mano de obra'),
+      ajeno: sumar((f) => f.ajeno),
+      comprometido: sumar((f) => f.gasto.estado === 'comprometido' && !f.ajeno),
+      total: sumar(() => true),
+    };
+    return { filas: salida, validas, totales, faltanTipos: [...faltanTipos],
+      conError: salida.filter((f) => f.errores.length).length, duplicados: salida.filter((f) => f.duplicado && !f.errores.length).length };
+  }
+
+  const api = { leerMatriz, leerCSV, fechaISO, prepararImportacion, CATEGORIAS };
+  if (typeof module !== 'undefined') module.exports = api; else raiz.IMPORTAR = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script>// id: conceptos.importar · tipo: regla_calculo · módulo: conceptos · deps: conceptos.esquema
+// Importa el presupuesto (conceptos) desde Excel/CSV con encabezados flexibles:
+// busca el renglón de encabezados, adivina qué columna es qué (se puede corregir), toma capítulos
+// de renglones sin cantidad, calcula lo que falte y marca duplicados (misma clave y concepto en la obra).
+(function (raiz) {
+  const base = (s) => String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[.:#°º]/g, ' ').replace(/\s+/g, ' ').trim();
+  const CAMPOS = ['capitulo', 'clave', 'concepto', 'unidad', 'cantidad', 'precio_unitario', 'importe'];
+  const NOMBRES = { capitulo: 'Capítulo', clave: 'Clave', concepto: 'Concepto', unidad: 'Unidad', cantidad: 'Cantidad', precio_unitario: 'Precio unitario', importe: 'Importe' };
+  // Palabras con que suele venir cada columna (sin acentos, minúsculas).
+  const SINONIMOS = {
+    capitulo: ['capitulo', 'partida', 'seccion', 'grupo', 'etapa'],
+    clave: ['clave', 'codigo', 'cve', 'no', 'num', 'numero', 'id', 'item'],
+    concepto: ['concepto', 'descripcion', 'descripcion del concepto', 'actividad', 'trabajo'],
+    unidad: ['unidad', 'ud', 'u', 'uni', 'unid'],
+    cantidad: ['cantidad', 'cant', 'volumen', 'vol'],
+    precio_unitario: ['precio unitario', 'p u', 'pu', 'precio', 'p unitario', 'costo unitario', 'unitario'],
+    importe: ['importe', 'total', 'monto', 'subtotal', 'importe total'],
+  };
+  const numero = (s) => { const t = String(s == null ? '' : s).replace(/[$\s,]/g, ''); if (t === '') return null; const n = Number(t); return isFinite(n) ? n : NaN; };
+
+  // Qué campo es este encabezado (o null).
+  function campoDe(texto) {
+    const t = base(texto); if (!t) return null;
+    for (const c of CAMPOS) if (SINONIMOS[c].includes(t)) return c;
+    for (const c of ['precio_unitario', 'concepto', 'cantidad', 'importe', 'capitulo', 'unidad']) if (SINONIMOS[c].some((x) => x.length > 3 && t.includes(x))) return c;
+    return null;
+  }
+
+  // Busca en los primeros 30 renglones el que tenga "concepto/descripción" y al menos otra columna conocida.
+  function detectarColumnas(matriz) {
+    for (let i = 0; i < Math.min(matriz.length, 30); i++) {
+      const mapa = {};
+      matriz[i].forEach((celda, j) => { const c = campoDe(celda); if (c && mapa[c] === undefined) mapa[c] = j; });
+      if (mapa.concepto !== undefined && Object.keys(mapa).length >= 2) return { fila: i, mapa, encabezados: matriz[i].map((x) => String(x || '').trim()) };
+    }
+    return { fila: -1, mapa: {}, encabezados: [] };
+  }
+
+  // matriz: renglones del archivo · mapa: { campo: índice de columna } (se puede corregir a mano).
+  function prepararConceptos(matriz, { obra_id, mapa, fila = 0, existentes = [] } = {}) {
+    const llave = (clave, concepto) => base(clave) + '|' + base(concepto);
+    const ya = new Set(existentes.map((c) => llave(c.clave, c.concepto))), vistos = new Set();
+    const celda = (r, c) => (mapa[c] === undefined || mapa[c] === null || mapa[c] === '' ? '' : String(r[mapa[c]] == null ? '' : r[mapa[c]]).trim());
+    let capitulo = null, orden = existentes.length; const salida = [];
+    for (const r of matriz.slice(fila + 1)) {
+      const concepto = celda(r, 'concepto'), clave = celda(r, 'clave');
+      let cant = numero(celda(r, 'cantidad')), pu = numero(celda(r, 'precio_unitario')); const imp = numero(celda(r, 'importe'));
+      if (celda(r, 'capitulo')) capitulo = celda(r, 'capitulo');
+      if (!concepto) continue;
+      // Renglón de título (sin cantidad, precio ni importe): es un capítulo, si no hay columna de capítulo.
+      if (cant === null && pu === null && (imp === null || mapa.capitulo === undefined)) {
+        if (mapa.capitulo === undefined) capitulo = [clave, concepto].filter(Boolean).join(' ');
+        continue;
+      }
+      if (/^(sub)?total\b/i.test(base(concepto))) continue;
+      const errores = [];
+      if (pu === null && imp !== null && cant) pu = Math.round((imp / cant) * 10000) / 10000;
+      if (cant === null && imp !== null && pu === null) { cant = 1; pu = imp; }
+      if (cant === null && pu !== null && imp !== null && pu) cant = Math.round((imp / pu) * 10000) / 10000;
+      if (!(cant >= 0) || cant === null) errores.push('Cantidad no válida');
+      if (!(pu >= 0) || pu === null) errores.push('Precio no válido');
+      const importe = errores.length ? null : Math.round(cant * pu * 100) / 100;
+      const difiere = imp !== null && importe !== null && Math.abs(imp - importe) > 1;
+      const k = llave(clave, concepto), duplicado = ya.has(k) || vistos.has(k); vistos.add(k);
+      salida.push({ n: salida.length + 1, errores, duplicado, importe, importeArchivo: imp, difiere,
+        concepto: { obra_id, capitulo, clave: clave || null, concepto, unidad: celda(r, 'unidad') || null, cantidad: cant, precio_unitario: pu, orden: duplicado || errores.length ? null : ++orden } });
+    }
+    const validas = salida.filter((f) => !f.errores.length && !f.duplicado);
+    const total = Math.round(validas.reduce((s, f) => s + f.importe, 0) * 100) / 100;
+    const totalArchivo = Math.round(salida.filter((f) => !f.duplicado).reduce((s, f) => s + (f.importeArchivo || 0), 0) * 100) / 100;
+    return { filas: salida, validas, total, totalArchivo, conError: salida.filter((f) => f.errores.length).length,
+      duplicados: salida.filter((f) => f.duplicado && !f.errores.length).length, difieren: salida.filter((f) => f.difiere).length };
+  }
+
+  const api = { CAMPOS, NOMBRES, campoDe, detectarColumnas, prepararConceptos };
+  if (typeof module !== 'undefined') module.exports = api; else raiz.IMPORTAR_CONCEPTOS = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script>// id: conceptos.pantalla · tipo: pantalla · módulo: conceptos · deps: conceptos.esquema, reporte.gastado_vs_avance, conceptos.importar, gastos.importar, gastos.lector_archivos
 (function (raiz) {
   const { h, num, dinero, barra, nombreConcepto } = raiz.UI;
   raiz.PANTALLAS.conceptos = async (ctx) => {
@@ -774,7 +948,57 @@ window.crearClienteSupabase = function (cfg) {
     return { titulo: 'Conceptos', sub: `${ctx.obra.nombre} · ${cs.length} conceptos · ${dinero(total)}`, contenido: [
       h('input', { type: 'search', placeholder: 'Buscar concepto', 'aria-label': 'Buscar concepto', oninput: (e) => pintar(e.target.value) }), lista,
       h('button', { class: 'btn o2', onclick: () => { form.hidden = !form.hidden; } }, '+ Agregar concepto'), form,
-      h('button', { class: 'btn o2', disabled: true, title: 'Pendiente: cuando subas tu Excel' }, 'Cargar desde Excel (pendiente)')] };
+      h('button', { class: 'btn o2', onclick: () => ctx.ir('conceptos_importar') }, 'Cargar desde Excel')] };
+  };
+
+  // Cargar presupuesto desde Excel/CSV: adivina las columnas (se pueden corregir), vista previa, total, sin duplicados.
+  raiz.PANTALLAS.conceptos_importar = async (ctx) => {
+    const IC = raiz.IMPORTAR_CONCEPTOS, A = raiz.ARCHIVOS; let matriz = null, det = null, nombre = '';
+    const dinero = (x) => '$' + Number(x || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); // con centavos para cuadrar totales
+    const caja = h('div'), msg = h('p', { class: 'mu', role: 'status' });
+    const archivo = h('input', { type: 'file', accept: '.xlsx,.xls,.csv,text/csv', onchange: async () => {
+      const f = archivo.files[0]; if (!f) return; nombre = f.name; msg.textContent = ''; caja.replaceChildren(h('p', { class: 'mu' }, 'Leyendo el archivo…'));
+      try {
+        const t = A ? A.tipo(f) : 'csv';
+        if (t !== 'excel' && t !== 'csv') throw new Error('usa un Excel o CSV');
+        matriz = raiz.IMPORTAR.leerMatriz(t === 'excel' ? await A.excelACSV(f) : await f.text()); det = IC.detectarColumnas(matriz);
+        if (det.fila < 0) { det = { fila: 0, mapa: {}, encabezados: matriz[0] || [] }; msg.textContent = 'No reconocí los encabezados: elige abajo qué columna es cada cosa.'; }
+        pintar();
+      } catch (e) { caja.replaceChildren(); msg.textContent = 'No se pudo leer: ' + e.message; }
+    } });
+    function pintar() {
+      const existentes = ctx.cache.conceptos_obra || [];
+      const r = IC.prepararConceptos(matriz, { obra_id: ctx.obra.id, mapa: det.mapa, fila: det.fila, existentes });
+      const opciones = [h('option', { value: '' }, '— no viene —'), ...det.encabezados.map((e, j) => h('option', { value: String(j) }, e || 'Columna ' + (j + 1)))];
+      const columnas = h('div', { class: 'c', id: 'columnas' }, h('div', { class: 'b' }, 'Columnas (corrige si alguna no es)'),
+        h('div', { class: 'grid2' }, IC.CAMPOS.map((c) => h('label', {}, IC.NOMBRES[c], (() => {
+          const sel = h('select', { name: 'col_' + c, onchange: () => { if (sel.value === '') delete det.mapa[c]; else det.mapa[c] = Number(sel.value); pintar(); } }, opciones.map((o) => o.cloneNode(true)));
+          sel.value = det.mapa[c] === undefined ? '' : String(det.mapa[c]); return sel; })()))));
+      const estado = (f) => f.errores.length ? h('span', { class: 'rojo' }, f.errores.join(', ')) : f.duplicado ? h('span', { class: 'mu' }, 'Ya existe') : f.difiere ? h('span', { class: 'nar' }, 'Importe no cuadra') : h('span', { class: 'verde' }, 'OK');
+      const tabla = h('div', { class: 'c tabla', style: 'padding:6px 8px' }, h('table', {},
+        h('thead', {}, h('tr', {}, ['Capítulo', 'Clave', 'Concepto', 'Unidad', 'Cant.', 'P.U.', 'Importe', ''].map((x) => h('th', { scope: 'col' }, x)))),
+        h('tbody', {}, r.filas.slice(0, 300).map((f) => h('tr', { class: f.errores.length ? 'alerta' : '' },
+          h('td', {}, f.concepto.capitulo || ''), h('td', {}, f.concepto.clave || ''), h('td', {}, f.concepto.concepto), h('td', {}, f.concepto.unidad || ''),
+          h('td', { class: 'num' }, f.concepto.cantidad == null || isNaN(f.concepto.cantidad) ? '—' : String(f.concepto.cantidad)),
+          h('td', { class: 'num' }, f.concepto.precio_unitario == null || isNaN(f.concepto.precio_unitario) ? '—' : dinero(f.concepto.precio_unitario)),
+          h('td', { class: 'num' }, f.importe == null ? '—' : dinero(f.importe)), h('td', {}, estado(f)))))));
+      const guardar = h('button', { class: 'btn', disabled: !r.validas.length || det.mapa.concepto === undefined, onclick: async () => {
+        guardar.disabled = true; let n = 0;
+        try { for (const f of r.validas) { await ctx.datos.crear('conceptos', f.concepto); n++; } ctx.olvidar(); ctx.aviso(n + ' conceptos guardados'); ctx.ir('conceptos'); }
+        catch (e) { ctx.olvidar(); msg.textContent = `Se guardaron ${n} de ${r.validas.length}. Error: ${e.message}. Vuelve a cargar el archivo: los ya guardados no se repiten.`; guardar.disabled = false; }
+      } }, `Guardar ${r.validas.length} conceptos · ${dinero(r.total)}`);
+      caja.replaceChildren(columnas,
+        h('div', { class: 'c', id: 'totalesConceptos' }, h('div', { class: 'b' }, nombre + ' · ' + r.filas.length + ' conceptos'),
+          h('div', { class: 'row' }, h('span', { class: 'b' }, 'Total a guardar'), h('span', { class: 'b' }, dinero(r.total))),
+          r.totalArchivo ? h('div', { class: 'row' }, h('span', {}, 'Total según el archivo'), h('span', {}, dinero(r.totalArchivo))) : null,
+          h('div', { class: 'mu' }, [r.duplicados ? r.duplicados + ' ya existían (no se repiten)' : '', r.conError ? r.conError + ' con error (no se guardan)' : '', r.difieren ? r.difieren + ' con importe que no cuadra (se guarda cantidad × P.U.)' : ''].filter(Boolean).join(' · '))),
+        tabla, msg, guardar);
+    }
+    ctx.cache.conceptos_obra = await ctx.conceptos();
+    return { titulo: 'Cargar conceptos', sub: ctx.obra.nombre + ' · Excel o CSV', contenido: [
+      h('div', { class: 'c' }, h('label', {}, 'Archivo (Excel o CSV)', archivo),
+        h('div', { class: 'mu' }, 'Sirve tu presupuesto como esté: busco solo las columnas (clave, concepto, unidad, cantidad, P.U., importe) y los capítulos. Revisa la vista previa y el total antes de guardar.')),
+      caja, msg, h('button', { class: 'btn lig', onclick: () => ctx.ir('conceptos') }, 'Cancelar')] };
   };
 })(window);
 </script>
@@ -961,23 +1185,24 @@ window.crearClienteSupabase = function (cfg) {
   if (typeof module !== 'undefined') module.exports = { sugerirConcepto }; else raiz.sugerirConcepto = sugerirConcepto;
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
-<script>// id: gastos.pantalla · tipo: pantalla · módulo: gastos · deps: gastos.esquema, conceptos.esquema, gastos.sugerir_concepto
+<script>// id: gastos.pantalla · tipo: pantalla · módulo: gastos · deps: gastos.esquema, conceptos.esquema, gastos.sugerir_concepto, gastos.importar, gastos.lector_archivos, fotos.clasificar, fotos.drive
 (function (raiz) {
   const { h, num, dinero, fechaCorta, nombreConcepto, hoy } = raiz.UI;
   raiz.PANTALLAS.gastos = async (ctx, p) => {
     const filtro = p.estado || 'todos';
     const [gs, cs, tipos] = await Promise.all([ctx.datos.listar('gastos', { obra_id: ctx.obra.id }, ['-fecha', '-creado']), ctx.conceptos(), ctx.listas('tipo_gasto')]);
     const cMap = Object.fromEntries(cs.map((c) => [c.id, c])), tMap = Object.fromEntries(tipos.map((t) => [t.id, t.valor]));
-    const suma = (e) => gs.filter((g) => g.estado === e).reduce((s, g) => s + num(g.monto), 0);
+    const suma = (e) => gs.filter((g) => g.estado === e && g.cobrable !== false).reduce((s, g) => s + num(g.monto), 0);
     const vis = gs.filter((g) => filtro === 'todos' || g.estado === filtro);
     const tab = (id, txt) => h('button', { class: filtro === id ? 'on' : '', onclick: () => ctx.ir('gastos', { estado: id }) }, txt);
     const fila = (g) => h('div', { class: 'c' },
-      h('div', { class: 'row' }, h('span', { class: 'lbl' }, g.nota || g.proveedor || tMap[g.tipo_id] || 'Gasto'), h('span', { class: 'b' }, dinero(g.monto))),
+      h('div', { class: 'row' }, h('span', { class: 'lbl' }, g.nota || g.proveedor || tMap[g.tipo_id] || 'Gasto', g.cobrable === false ? h('span', { class: 'tag', title: 'Ajeno a la obra: no se cobra al cliente' }, ' Ajeno') : null), h('span', { class: 'b' }, dinero(g.monto))),
       h('div', { class: 'row' }, h('span', { class: 'mu' }, [tMap[g.tipo_id], g.concepto_id ? nombreConcepto(cMap[g.concepto_id]) : null, fechaCorta(g.fecha)].filter(Boolean).join(' · ') + (g.comprobante ? ' · comprobante' : '')),
         g.estado === 'pagado' ? h('span', { class: 'tag p' }, 'Pagado')
           : h('button', { class: 'tag c2', style: 'border:0', title: 'Marcar como pagado', onclick: async () => { await ctx.datos.cambiar('gastos', g.id, { estado: 'pagado' }); ctx.aviso('Marcado como pagado'); ctx.recargar(); } }, 'Comprometido')));
     return { titulo: 'Gastos', contenido: [
-      h('button', { class: 'btn', onclick: () => ctx.ir('gasto_nuevo') }, '+ Nuevo gasto'), // dictar: botón 🎤 fijo arriba del +
+      h('button', { class: 'btn', onclick: () => ctx.ir('gasto_nuevo') }, '+ Nuevo gasto'),
+      h('button', { class: 'btn lig', onclick: () => ctx.ir('gastos_importar') }, 'Subir Excel / CSV / PDF'), // dictar: botón 🎤 fijo arriba del +
       h('div', { class: 'tabs' }, tab('todos', 'Todos'), tab('comprometido', 'Comprometido'), tab('pagado', 'Pagado')),
       h('div', { class: 'grid2' }, h('div', { class: 'c' }, h('div', { class: 'mu' }, 'Comprometido'), h('div', { class: 'b nar' }, dinero(suma('comprometido')))),
         h('div', { class: 'c' }, h('div', { class: 'mu' }, 'Pagado'), h('div', { class: 'b verde' }, dinero(suma('pagado'))))),
@@ -1026,6 +1251,85 @@ window.crearClienteSupabase = function (cfg) {
     if (dic && !dic.concepto_id) sugerir();
     if (dic && !dic.monto) setTimeout(() => { const m = form.querySelector('[name=monto]'); if (m) m.focus(); }, 50);
     return { titulo: 'Nuevo gasto', sub: dic ? 'Dictado' : 'Gastos', contenido: form };
+  };
+  // Subir archivo: Excel/CSV → varios gastos con vista previa; PDF → un gasto con su comprobante. Importar gastos: vista previa, totales, sin duplicados; guarda solo al confirmar.
+  raiz.PANTALLAS.gastos_importar = async (ctx) => {
+    const I = raiz.IMPORTAR, obras = await ctx.datos.listar('obras', {});
+    const dinero = (x) => '$' + Number(x || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); // con centavos para cuadrar totales
+    let obraId = (obras.find((o) => /tesoro/i.test(o.nombre)) || ctx.obra).id, filas = null, nombre = '';
+    const fechas = {}, caja = h('div'), msg = h('p', { class: 'mu', role: 'status' });
+    const selObra = h('select', { name: 'obra', onchange: () => { obraId = selObra.value; pintar(); } }, obras.map((o) => h('option', { value: o.id, selected: o.id === obraId }, o.nombre)));
+    const archivo = h('input', { type: 'file', accept: '.csv,text/csv,.xlsx,.xls,.pdf,application/pdf', onchange: async () => {
+      const f = archivo.files[0]; if (!f) return; nombre = f.name; filas = null; msg.textContent = '';
+      const A = raiz.ARCHIVOS, t = A ? A.tipo(f) : (/\.csv$/i.test(f.name) ? 'csv' : null);
+      if (!t) { caja.replaceChildren(); msg.textContent = 'Ese tipo de archivo no se puede leer. Usa Excel, CSV o PDF.'; return; }
+      caja.replaceChildren(h('p', { class: 'mu' }, t === 'pdf' ? 'Leyendo el PDF… (la primera vez tarda un poco)' : 'Leyendo el archivo…'));
+      try {
+        if (t === 'pdf') return pintarPDF(f, await A.textoPDF(f));
+        filas = I.leerCSV(t === 'excel' ? await A.excelACSV(f) : await f.text()); pintar();
+      } catch (e) { caja.replaceChildren(); msg.textContent = 'No se pudo leer: ' + e.message; }
+    } });
+    // PDF de ticket o factura: propone el gasto; al guardar, el PDF se sube a tu Drive como comprobante.
+    async function pintarPDF(f, texto) {
+      const tipos = await ctx.datos.listar('listas', { lista: 'tipo_gasto', activo: true }), r = raiz.clasificarTexto ? raiz.clasificarTexto(texto) : {};
+      const form = h('form', { class: 'c form', id: 'formPDF', onsubmit: async (ev) => {
+        ev.preventDefault(); const d = new FormData(form), monto = num(d.get('monto'));
+        if (!(monto > 0)) { msg.textContent = 'Escribe un monto mayor a 0'; return; }
+        let comprobante = null; const dv = raiz.driveApp ? raiz.driveApp() : null;
+        if (dv && dv.disponible()) { try { const id = await dv.subir(f, `${d.get('fecha')} factura ${f.name}`); comprobante = 'https://drive.google.com/file/d/' + id + '/view'; } catch (e) { /* se guarda sin enlace */ } }
+        try {
+          await ctx.datos.crear('gastos', { obra_id: obraId, tipo_id: d.get('tipo_id') || null, fecha: d.get('fecha') || hoy(), monto, estado: d.get('estado'),
+            proveedor: d.get('proveedor').trim() || null, nota: d.get('nota').trim() || null, comprobante });
+          ctx.aviso(comprobante ? 'Gasto guardado · PDF en tu Drive' : 'Gasto guardado (el PDF no se subió a Drive)'); ctx.ir('gastos');
+        } catch (e) { msg.textContent = 'No se guardó: ' + e.message; }
+      } },
+        h('div', { class: 'b' }, nombre), h('div', { class: 'mu' }, r.monto ? 'Revisa lo que leí y toca Guardar.' : 'No encontré el total: escríbelo.'),
+        h('label', {}, 'Monto', h('input', { name: 'monto', type: 'number', step: '0.01', min: '0', inputMode: 'decimal', required: true, value: r.monto ? String(r.monto) : '' })),
+        h('label', {}, 'Descripción', h('input', { name: 'nota', placeholder: 'Ej. Factura de material' })),
+        h('div', { class: 'grid2' }, h('label', {}, 'Fecha', h('input', { name: 'fecha', type: 'date', value: r.fecha || hoy() })), h('label', {}, 'Proveedor', h('input', { name: 'proveedor', value: r.proveedor || '' }))),
+        h('div', { class: 'grid2' }, h('label', {}, 'Tipo', h('select', { name: 'tipo_id' }, tipos.map((t) => h('option', { value: t.id }, t.valor)))),
+          h('label', {}, 'Estado', h('select', { name: 'estado' }, h('option', { value: 'pagado' }, 'Pagado'), h('option', { value: 'comprometido' }, 'Comprometido')))),
+        h('button', { class: 'btn', type: 'submit' }, 'Guardar gasto'));
+      caja.replaceChildren(form, msg);
+    }
+    async function pintar() {
+      if (!filas) { caja.replaceChildren(); return; }
+      const [tipos, cs, existentes] = await Promise.all([ctx.datos.listar('listas', { lista: 'tipo_gasto', activo: true }), ctx.datos.listar('conceptos', { obra_id: obraId }), ctx.datos.listar('gastos', { obra_id: obraId })]);
+      const r = I.prepararImportacion(filas, { obra_id: obraId, tipos, conceptos: cs, existentes, fechas }), t = r.totales;
+      const estadoFila = (f) => f.errores.length ? h('span', { class: 'rojo' }, f.errores.join(', ')) : f.duplicado ? h('span', { class: 'mu' }, 'Ya existe: no se guarda') : h('span', { class: 'verde' }, f.ajeno ? 'OK · ajeno' : 'OK');
+      const celdaFecha = (f, i) => f.errores.some((e) => /fecha/i.test(e)) || fechas[i]
+        ? h('input', { type: 'date', value: fechas[i] || '', 'aria-label': 'Fecha fila ' + f.n, onchange: (e) => { if (e.target.value) fechas[i] = e.target.value; else delete fechas[i]; pintar(); } })
+        : fechaCorta(f.gasto.fecha);
+      const tabla = h('div', { class: 'c tabla', style: 'padding:6px 8px' }, h('table', {},
+        h('thead', {}, h('tr', {}, ['#', 'Fecha', 'Descripción', 'Categoría', 'Estado', 'Monto', ''].map((x) => h('th', { scope: 'col' }, x)))),
+        h('tbody', {}, r.filas.map((f, i) => h('tr', { class: f.errores.length ? 'alerta' : '' },
+          h('td', {}, String(f.n)), h('td', {}, celdaFecha(f, i)), h('td', {}, f.gasto.nota || ''), h('td', {}, f.categoria), h('td', {}, f.gasto.estado),
+          h('td', { class: 'num' }, isFinite(f.gasto.monto) ? dinero(f.gasto.monto) : '—'), h('td', {}, estadoFila(f)))))));
+      const falta = r.faltanTipos.length ? h('div', { class: 'c alerta' }, h('div', { class: 'b' }, 'Falta en tu lista de tipos: ' + r.faltanTipos.join(', ')),
+        h('div', { class: 'mu' }, 'Sin ese tipo no se puede guardar. ¿Lo agrego a la lista?'),
+        h('button', { class: 'btn lig', onclick: async () => {
+          for (const v of r.faltanTipos) await ctx.datos.crear('listas', { lista: 'tipo_gasto', valor: v, orden: tipos.length + 1 });
+          delete ctx.cache.l_tipo_gasto; ctx.aviso('Tipo agregado'); pintar(); } }, 'Sí, agregar ' + r.faltanTipos.join(', '))) : null;
+      const puede = r.validas.length && !r.faltanTipos.length && !r.conError;
+      const guardar = h('button', { class: 'btn', disabled: !puede, onclick: async () => {
+        guardar.disabled = true; let n = 0;
+        try { for (const f of r.validas) { await ctx.datos.crear('gastos', f.gasto); n++; } ctx.aviso(n + ' gastos guardados'); ctx.ir('gastos'); }
+        catch (e) { msg.textContent = `Se guardaron ${n} de ${r.validas.length}. Error: ${e.message}. Vuelve a cargar el archivo: los ya guardados no se repiten.`; guardar.disabled = false; }
+      } }, `Guardar ${r.validas.length} gastos · ${dinero(t.total)}`);
+      caja.replaceChildren(
+        h('div', { class: 'c', id: 'totalesImport' }, h('div', { class: 'b' }, nombre + ' · ' + r.filas.length + ' filas'),
+          h('div', { class: 'row' }, h('span', {}, 'Materiales + servicio pagados'), h('span', { class: 'b' }, dinero(t.materialesServicioPagado))),
+          h('div', { class: 'row' }, h('span', {}, 'Mano de obra pagada'), h('span', { class: 'b' }, dinero(t.manoDeObraPagado))),
+          h('div', { class: 'row' }, h('span', {}, 'Comprometido'), h('span', { class: 'b nar' }, dinero(t.comprometido))),
+          h('div', { class: 'row' }, h('span', {}, 'Ajeno a la obra (no se cobra)'), h('span', { class: 'b' }, dinero(t.ajeno))),
+          h('div', { class: 'row' }, h('span', { class: 'b' }, 'Total a guardar'), h('span', { class: 'b' }, dinero(t.total))),
+          h('div', { class: 'mu' }, [r.duplicados ? r.duplicados + ' ya existían (no se repiten)' : '', r.conError ? r.conError + ' con error: corrígelas para poder guardar' : ''].filter(Boolean).join(' · '))),
+        falta, tabla, msg, guardar);
+    }
+    return { titulo: 'Subir archivo', sub: 'Excel, CSV o PDF', contenido: [
+      h('div', { class: 'c' }, h('label', {}, 'Obra', selObra), h('label', {}, 'Archivo (Excel, CSV o PDF)', archivo),
+        h('div', { class: 'mu' }, 'Excel o CSV: varios gastos con columnas fecha (dd/mm/aaaa), concepto, categoria, monto, estado, proveedor, nota. Ves la vista previa y el total antes de guardar. PDF: un ticket o factura; propone el gasto y guarda el PDF en tu Drive.')),
+      caja, h('button', { class: 'btn lig', onclick: () => ctx.ir('gastos') }, 'Cancelar')] };
   };
 })(window);
 </script>
@@ -1425,6 +1729,50 @@ window.crearClienteSupabase = function (cfg) {
   raiz.LECTOR = { achicar, leerTexto };
 })(window);
 </script>
+<script>// id: gastos.lector_archivos · tipo: servicio_externo · módulo: gastos · deps: fotos.lector
+// Lee archivos subidos desde la compu o el cel DENTRO del navegador (gratis, nada se manda a terceros):
+// Excel (.xlsx/.xls) → texto CSV (primera hoja) · PDF → texto (si es escaneado, lee la 1.ª página con el lector de fotos).
+// Las librerías se descargan solo la primera vez que se usan.
+(function (raiz) {
+  const XLSX_JS = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+  const PDF_JS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js';
+  const PDF_WORKER = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+  const cargar = (src, listo) => new Promise((ok, mal) => {
+    if (listo()) return ok();
+    const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => mal(new Error('No se pudo cargar el lector (¿sin señal?)'));
+    document.head.appendChild(s);
+  });
+  const tipo = (f) => { const n = String(f.name || '').toLowerCase(); return /\.csv$/.test(n) ? 'csv' : /\.xlsx?$/.test(n) ? 'excel' : /\.pdf$/.test(n) || f.type === 'application/pdf' ? 'pdf' : null; };
+
+  async function excelACSV(archivo) {
+    await cargar(XLSX_JS, () => raiz.XLSX);
+    const libro = raiz.XLSX.read(await archivo.arrayBuffer(), { type: 'array', cellDates: true });
+    const hoja = libro.Sheets[libro.SheetNames[0]];
+    return raiz.XLSX.utils.sheet_to_csv(hoja, { dateNF: 'dd/mm/yyyy', rawNumbers: true, blankrows: false });
+  }
+
+  async function textoPDF(archivo) {
+    await cargar(PDF_JS, () => raiz.pdfjsLib);
+    raiz.pdfjsLib.GlobalWorkerOptions.workerSrc = PDF_WORKER;
+    const doc = await raiz.pdfjsLib.getDocument({ data: new Uint8Array(await archivo.arrayBuffer()) }).promise;
+    let texto = '';
+    for (let i = 1; i <= Math.min(doc.numPages, 10); i++) {
+      const pag = await doc.getPage(i), c = await pag.getTextContent();
+      let y = null;
+      for (const it of c.items) { const yy = it.transform ? Math.round(it.transform[5]) : y; texto += (y !== null && yy !== y ? '\n' : ' ') + it.str; y = yy; }
+      texto += '\n';
+    }
+    if (texto.replace(/\s/g, '').length > 20 || !raiz.LECTOR) return texto;
+    // PDF escaneado (solo imagen): dibuja la 1.ª página y la lee como foto.
+    const pag = await doc.getPage(1), vp = pag.getViewport({ scale: 2 }), cv = document.createElement('canvas');
+    cv.width = vp.width; cv.height = vp.height; await pag.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+    const img = await new Promise((ok) => cv.toBlob(ok, 'image/png'));
+    return raiz.LECTOR.leerTexto(img);
+  }
+
+  raiz.ARCHIVOS = { tipo, excelACSV, textoPDF };
+})(window);
+</script>
 <script>// id: fotos.pendientes · tipo: servicio_externo · módulo: fotos · deps: core.local
 // Fotos guardadas en el teléfono mientras Drive no está conectado o no hay señal. Se suben después.
 (function (raiz) {
@@ -1729,7 +2077,8 @@ window.crearClienteSupabase = function (cfg) {
   const n = (x) => Number(x || 0);
   const suma = (xs) => xs.reduce((s, x) => s + n(x.monto), 0);
   function caja({ cobros, gastos, sueldos }) {
-    const todo = [...(gastos || []), ...(sueldos || [])];
+    // Ajeno a la obra (cobrable = false) no cuenta en la caja de la obra.
+    const todo = [...(gastos || []).filter((g) => g.cobrable !== false), ...(sueldos || [])];
     const cobrado = suma(cobros || []), pagado = suma(todo.filter((x) => x.estado === 'pagado')), porPagar = suma(todo.filter((x) => x.estado === 'comprometido'));
     const saldo = Math.round((cobrado - pagado) * 100) / 100;
     return { cobrado, pagado, porPagar, saldo, quedaEnCaja: Math.max(0, saldo), deTuBolsa: Math.max(0, -saldo),
@@ -1795,6 +2144,7 @@ window.crearClienteSupabase = function (cfg) {
     const ir = (txt, v, p, desc) => h('button', { class: 'c', style: 'text-align:left;border:0', onclick: () => ctx.ir(v, p) }, h('div', { class: 'lbl' }, txt), desc ? h('div', { class: 'mu' }, desc) : null);
     return { titulo: 'Más', contenido: [
       ir('💵 Caja de la obra', 'caja', null, 'Lo que te paga el cliente vs lo que has pagado'),
+      ir('📎 Subir archivo', 'gastos_importar', null, 'Excel, CSV o PDF desde la compu o el cel'),
       ir('Reporte por concepto', 'reporte', null, 'Presupuesto, comprometido, pagado, % gastado vs % avance'),
       ir('Sueldos', 'sueldos', null, 'Por semana y destajo a precio alzado'), ir('Bitácora', 'bitacora', null, 'Lo hecho y lo gastado por día, semana, mes y año'),
       ir('Calendario', 'calendario', null, 'Programa con línea base y atrasos'), ir('Fotos', 'fotos', null, 'De la obra y tickets, guardadas en tu Drive'), ir('Estimaciones', 'estimaciones', null, 'Periodo, importe y acumulado'),
@@ -1825,7 +2175,7 @@ window.crearClienteSupabase = function (cfg) {
   };
 })(window);
 </script>
-</head><body data-version="1.5.0-20261128212849">
+</head><body data-version="1.6.0-20261128215211">
 <!-- id: acceso.pantalla · tipo: pantalla · módulo: acceso · deps: acceso.reglas, core.app -->
 <div id="portada"><img src="iconos/portada.jpg" alt="IVSa Proyecto &amp; Construcción"></div>
 <section id="acceso">
