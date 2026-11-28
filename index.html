@@ -118,7 +118,7 @@ window.CONFIG = {
   minutosBloqueoInactividad: 15,   // 15 min sin usar la app (abierta o cerrada): pide huella o PIN
 };
 </script>
-<script data-version="1.6.0-20261128215211">// id: core.vigia · tipo: proceso_base · módulo: core · deps: core.configuracion
+<script data-version="1.6.0-20261128215610">// id: core.vigia · tipo: proceso_base · módulo: core · deps: core.configuracion
 // Si la app no arranca: muestra qué pasó con botón "Reparar" (borra caché y recarga) y avisa el error al servidor
 // (tabla errores_app) para poder arreglarlo sin pedirle nada al dueño. Se repara sola 1 vez por versión.
 (function (raiz) {
@@ -559,12 +559,10 @@ window.crearClienteSupabase = function (cfg) {
     const top = h('header', { class: 'top' }), cuerpo = h('section', { class: 'cuerpo' }), grua = raiz.UI.grua ? raiz.UI.grua() : null;
     const nav = h('nav', { class: 'nav', 'aria-label': 'Menú' }, h('div', { class: 'nav-in' }, MENU.map(([id, txt, ic]) =>
       h('button', { 'data-ir': id, onclick: () => ir(id) }, icono(ic || id), txt))));
-    // Cámara: se abre directo al tocar "Foto obra" o "Foto ticket" (debe ser en el mismo toque).
-    // "Galería" abre las fotos del teléfono en lugar de la cámara.
-    const entrada = (conCamara) => { const el = h('input', { type: 'file', accept: 'image/*', capture: conCamara ? 'environment' : null, hidden: true, onchange: () => { const f = el.files[0]; el.value = ''; if (f) ir('fotos', { agregar: el.dataset.tipo, archivo: f }); } }); return el; };
-    const camara = entrada(true), galeria = entrada(false);
-    ctx.tomarFoto = (tipo, deGaleria) => { const el = deGaleria ? galeria : camara; el.dataset.tipo = tipo; menuFab.hidden = true; el.click(); };
-    const fila = (tipo, txt) => h('div', { class: 'fila-fab' }, h('button', { onclick: () => ctx.tomarFoto(tipo) }, txt), h('button', { class: 'gal', onclick: () => ctx.tomarFoto(tipo, true) }, 'Galería'));
+    // "Obra" o "Ticket": abre el selector del teléfono (cámara o galería, lo elige el dueño en la pantalla del sistema).
+    const entrada = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { const f = entrada.files[0]; entrada.value = ''; if (f) ir('fotos', { agregar: entrada.dataset.tipo, archivo: f }); } });
+    ctx.tomarFoto = (tipo) => { entrada.dataset.tipo = tipo; menuFab.hidden = true; entrada.click(); };
+    const fila = (tipo, txt) => h('div', { class: 'fila-fab' }, h('button', { onclick: () => ctx.tomarFoto(tipo) }, txt));
     // Dictado: escucha y abre el gasto lleno para confirmar.
     ctx.dictar = () => {
       menuFab.hidden = true;
@@ -578,11 +576,11 @@ window.crearClienteSupabase = function (cfg) {
         .then((t) => { capa.remove(); ir('gasto_nuevo', { dictado: t }); })
         .catch((e) => { capa.remove(); aviso(e.message); });
     };
-    const menuFab = h('div', { class: 'menu-fab', hidden: true }, fila('avance', 'Foto obra'), fila('ticket', 'Foto ticket'));
+    const menuFab = h('div', { class: 'menu-fab', hidden: true }, fila('avance', 'Obra'), fila('ticket', 'Ticket'));
     const fab = h('button', { class: 'fab', 'aria-label': 'Tomar foto', onclick: () => { menuFab.hidden = !menuFab.hidden; } }, '+');
     // Micrófono fijo arriba del "+": un toque = dictar gasto (dueño: "que aparezca arribita del más").
     const mic = h('button', { class: 'fab mic', 'aria-label': 'Dictar gasto', onclick: () => { menuFab.hidden = true; ctx.dictar(); } }, icono('mic'));
-    cont.replaceChildren(h('div', { class: 'app' }, top, red, cuerpo), camara, galeria, menuFab, mic, fab, nav);
+    cont.replaceChildren(h('div', { class: 'app' }, top, red, cuerpo), entrada, menuFab, mic, fab, nav);
 
     // Lo que cambia poco se guarda en memoria y se refresca al guardar algo.
     ctx.conceptos = async () => (ctx.cache.conceptos ||= await datos.listar('conceptos', { obra_id: ctx.obra.id }, ['orden', 'clave', 'creado']));
@@ -1971,8 +1969,7 @@ window.crearClienteSupabase = function (cfg) {
 
     return { titulo: 'Fotos', sub: 'Guardadas en tu Google Drive', contenido: [
       h('div', { class: 'tabs' }, [['fecha', 'Por fecha'], ['concepto', 'Por concepto'], ['tickets', 'Tickets']].map(([m, t]) => h('button', { class: modo === m ? 'on' : '', onclick: () => ctx.ir('fotos', { modo: m }) }, t))),
-      form.hidden ? [h('div', { class: 'grid2' }, h('button', { class: 'btn', onclick: () => ctx.tomarFoto('avance') }, '+ Foto obra'), h('button', { class: 'btn o2', onclick: () => ctx.tomarFoto('ticket') }, '+ Foto ticket')),
-        h('div', { class: 'grid2' }, h('button', { class: 'btn lig', onclick: () => ctx.tomarFoto('avance', true) }, 'Obra desde galería'), h('button', { class: 'btn lig', onclick: () => ctx.tomarFoto('ticket', true) }, 'Ticket desde galería'))] : null, form,
+      form.hidden ? [h('div', { class: 'grid2' }, h('button', { class: 'btn', onclick: () => ctx.tomarFoto('avance') }, '+ Obra'), h('button', { class: 'btn o2', onclick: () => ctx.tomarFoto('ticket') }, '+ Ticket'))] : null, form,
       pendientes.length ? h('div', { class: 'c alerta' }, h('div', { class: 'lbl' }, `${pendientes.length} foto${pendientes.length > 1 ? 's' : ''} en el teléfono, sin subir a Drive`),
         h('div', { class: 'grid2' }, pendientes.map((x) => h('img', { src: URL.createObjectURL(x.blob), alt: x.tipo === 'ticket' ? 'Ticket' : 'Avance', style: 'width:100%;height:92px;object-fit:cover;border-radius:10px' }))),
         drive().disponible() ? h('button', { class: 'btn', onclick: async (e) => { e.currentTarget.disabled = true; let n = 0;
@@ -2175,7 +2172,7 @@ window.crearClienteSupabase = function (cfg) {
   };
 })(window);
 </script>
-</head><body data-version="1.6.0-20261128215211">
+</head><body data-version="1.6.0-20261128215610">
 <!-- id: acceso.pantalla · tipo: pantalla · módulo: acceso · deps: acceso.reglas, core.app -->
 <div id="portada"><img src="iconos/portada.jpg" alt="IVSa Proyecto &amp; Construcción"></div>
 <section id="acceso">
