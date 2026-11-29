@@ -493,3 +493,4 @@ async function arrancar() {
 }
 sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN' && !est.empresa) arrancar(); if (ev === 'SIGNED_OUT') pantallaEntrar(); });
 arrancar();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
