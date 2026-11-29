@@ -59,7 +59,7 @@ async function cargarContexto() {
   const empresas = await q(sb.from('empresas').select('id,nombre').is('archivado_en', null).order('creado_en'));
   if (!empresas.length) return false;
   est.empresa = empresas.find((e) => e.id === guardado.get('empresa')) || empresas[0];
-  est.proyectos = await q(sb.from('proyectos').select('id,nombre').eq('empresa_id', est.empresa.id).is('archivado_en', null).order('creado_en'));
+  est.proyectos = await q(sb.from('proyectos').select('*').eq('empresa_id', est.empresa.id).is('archivado_en', null).order('creado_en'));
   if (!est.proyectos.length) return false;
   est.proyecto = est.proyectos.find((p) => p.id === guardado.get('proyecto')) || est.proyectos[0];
   [est.locales, est.cajas] = await Promise.all([
@@ -144,10 +144,9 @@ function pantallaArranque() {
 // ───────── Inicio ─────────
 async function pantallaInicio() {
   const pid = est.proyecto.id;
-  const [fin, cajas, porLocal, cambios, compras, provs] = await Promise.all([
+  const [fin, cajas, cambios, compras, provs] = await Promise.all([
     q(sb.from('v_proyecto_finanzas').select('*').eq('proyecto_id', pid).maybeSingle()),
     q(sb.from('v_cajas_saldo').select('*').eq('empresa_id', est.empresa.id)),
-    q(sb.from('v_costo_local').select('*').eq('proyecto_id', pid)),
     q(sb.from('cambios').select('id,descripcion,importe,estado').eq('proyecto_id', pid).is('archivado_en', null).order('creado_en', { ascending: false }).limit(6)),
     q(sb.from('v_compras_resumen').select('*').eq('proyecto_id', pid).order('fecha', { ascending: false }).limit(8)),
     q(sb.from('proveedores').select('id,nombre').eq('empresa_id', est.empresa.id)),
@@ -170,23 +169,15 @@ async function pantallaInicio() {
   if (anticipos.length) alertas.push(['am', `${anticipos.length} anticipo(s) sin recibir`, dinero(anticipos.reduce((s, c) => s + n(c.anticipo_sin_recibir), 0)), 'inicio']);
   if (vigente > 0 && disponible < 0) alertas.push(['', 'Comprometido arriba del presupuesto', dinero(disponible), 'inicio']);
 
-  // Gráfica: presupuesto contra comprometido por local.
-  let grafica = null;
-  if (porLocal.length) {
-    const max = Math.max(1, ...porLocal.map((r) => Math.max(n(r.presupuesto), n(r.comprometido)))), ancho = 90, alto = 150;
-    const svg = document.createElementNS(SVGNS, 'svg'); svg.setAttribute('viewBox', `0 0 ${porLocal.length * ancho + 20} ${alto + 30}`); svg.setAttribute('width', '100%'); svg.setAttribute('height', '190');
-    porLocal.forEach((r, i) => {
-      [[n(r.presupuesto), '#0f5e9c'], [n(r.comprometido), n(r.comprometido) > n(r.presupuesto) && n(r.presupuesto) > 0 ? '#c62828' : '#16c7ee']].forEach(([v, color], j) => {
-        const alt = Math.max(0, (v / max) * alto), rect = document.createElementNS(SVGNS, 'rect');
-        Object.entries({ x: 20 + i * ancho + j * 30, y: alto - alt, width: 26, height: alt, fill: color, rx: 2 }).forEach(([k, val]) => rect.setAttribute(k, val));
-        svg.append(rect);
-      });
-      const tx = document.createElementNS(SVGNS, 'text'); tx.setAttribute('x', 20 + i * ancho); tx.setAttribute('y', alto + 18); tx.setAttribute('font-size', '12'); tx.setAttribute('fill', 'currentColor');
-      tx.textContent = nombreLocal(r.local_id).slice(0, 12); svg.append(tx);
-    });
-    grafica = h('div', { class: 'c' }, h('h3', {}, 'Costo por local'), svg,
-      h('div', { class: 'leyenda' }, h('span', {}, h('i', { style: 'background:#0f5e9c' }), 'Presupuesto'), h('span', {}, h('i', { style: 'background:#16c7ee' }), 'Comprometido'), h('span', {}, h('i', { style: 'background:#c62828' }), 'Pasado del presupuesto')));
-  }
+  // Costo por metro cuadrado de construcción.
+  const m2 = n(est.proyecto.m2_construccion);
+  const porM2 = (v) => m2 > 0 ? dinero(n(v) / m2, 'b') : h('span', { class: 'mu' }, '—');
+  const grafica = h('div', { class: 'c' }, h('h3', {}, 'Costo por m² de construcción'),
+    m2 > 0 ? [h('div', { class: 'mov' }, h('span', {}, 'Construcción'), h('b', {}, cant(m2) + ' m²')),
+      h('div', { class: 'mov' }, h('span', {}, 'Pagado por m²'), porM2(f.pagado)),
+      h('div', { class: 'mov' }, h('span', {}, 'Comprometido por m²'), porM2(f.comprometido)),
+      h('div', { class: 'mov' }, h('span', {}, 'Presupuesto por m²'), porM2(vigente))]
+      : h('div', { class: 'al am', onclick: () => ir('proyectos') }, ic('alerta'), 'Captura los m² de construcción en Proyectos para ver el costo por m²'));
 
   const estadoCompra = (c) => n(c.anticipo_sin_recibir) > 0 ? ['Anticipo', 't3'] : n(c.por_pagar) <= 0 ? ['Pagada', 't1'] : n(c.pagado) !== 0 ? ['Pago parcial', 't2'] : ['Por pagar', 't4'];
   const suma = (k) => compras.reduce((s, c) => s + n(c[k]), 0);
@@ -228,7 +219,7 @@ async function pantallaInicio() {
       h('div', { class: 'tile', onclick: () => ir('compra') }, ic('ticket'), 'Compras'),
       h('div', { class: 'tile', onclick: () => ir('materiales') }, ic('mat'), 'Materiales'),
       h('div', { class: 'tile', onclick: () => ir('cajas') }, ic('caja'), 'Cajas'),
-      h('div', { class: 'tile', onclick: () => ir('proyectos') }, ic('casa'), 'Proyectos y locales')));
+      h('div', { class: 'tile', onclick: () => ir('proyectos') }, ic('casa'), 'Proyectos')));
 }
 
 // ───────── Compra rápida (con voz como borrador) ─────────
@@ -264,7 +255,7 @@ async function pantallaCompra() {
         h('div', { class: 'grid2' }, campo('Cantidad', l, 'cantidad', { type: 'number', step: 'any', inputmode: 'decimal' }),
           campo('Unidad', l, 'unidad', { placeholder: 'bulto, m3, pza' })),
         h('div', { class: 'grid2' }, campo('Precio unitario (negativo = descuento)', l, 'precio_unitario', { type: 'number', step: 'any', inputmode: 'decimal' }),
-          h('label', {}, 'Local', h('select', { onchange: (e) => { l.local_id = e.target.value; guardar(); } },
+          !est.locales.length ? h('span') : h('label', {}, 'Local', h('select', { onchange: (e) => { l.local_id = e.target.value; guardar(); } },
             h('option', { value: '' }, 'General del proyecto'), est.locales.map((x) => h('option', { value: x.id, selected: x.id === l.local_id }, x.nombre))))),
         h('label', { style: 'display:flex;gap:8px;align-items:center;color:var(--texto)' },
           h('input', { type: 'checkbox', style: 'width:auto', checked: l.es_material, onchange: (e) => { l.es_material = e.target.checked; guardar(); } }),
@@ -372,8 +363,8 @@ async function pantallaMateriales() {
       cantidad,
       h('button', { class: 'btn', onclick: hacer((c) => q(sb.from('movimientos_inventario').insert({ empresa_id: est.empresa.id, proyecto_id: est.proyecto.id,
         material_id: r.material_id, local_id: r.local_id, tipo: 'consumo', cantidad: c }))) }, 'Usar en obra'),
-      h('label', {}, 'Pasar a', destino),
-      h('button', { class: 'btn o2', onclick: hacer((c) => q(sb.rpc('registrar_traspaso', { p_proyecto: est.proyecto.id, p_material: r.material_id,
+      est.locales.length ? h('label', {}, 'Pasar a', destino) : null,
+      !est.locales.length ? null : h('button', { class: 'btn o2', onclick: hacer((c) => q(sb.rpc('registrar_traspaso', { p_proyecto: est.proyecto.id, p_material: r.material_id,
         p_de: r.local_id, p_a: destino.value || null, p_cantidad: c, p_motivo: null }))) }, 'Pasar a otro local'),
       msg));
     detalle.scrollIntoView({ behavior: 'smooth' });
@@ -427,43 +418,38 @@ async function pantallaCajas() {
     msg);
 }
 
-// ───────── Proyectos y locales ─────────
+// ───────── Proyectos ─────────
 async function pantallaProyectos() {
-  const [proys, locs] = await Promise.all([
-    q(sb.from('proyectos').select('id,nombre,ubicacion').eq('empresa_id', est.empresa.id).is('archivado_en', null).order('creado_en')),
-    q(sb.from('locales').select('id,proyecto_id,nombre,tipo').eq('empresa_id', est.empresa.id).is('archivado_en', null).order('nombre')),
-  ]);
+  const proys = await q(sb.from('proyectos').select('*').eq('empresa_id', est.empresa.id).is('archivado_en', null).order('creado_en'));
   const msg = h('p', { class: 'error' });
   const hacer = (fn) => async (ev) => {
     msg.textContent = ''; ev.target.disabled = true;
     try { await fn(); avisar('Guardado'); await cargarContexto(); pantallaProyectos(); } catch (e) { msg.textContent = mensaje(e); ev.target.disabled = false; }
   };
-  const nombre = h('input', { placeholder: 'Ej. Plaza Cerro del Tesoro' }), ubic = h('input', { placeholder: 'Ubicación (opcional)' }), nuevosLocs = h('input', { placeholder: 'Locales: Local 1, Local 2' });
+  const nombre = h('input', { placeholder: 'Ej. Plaza Cerro del Tesoro' }), ubic = h('input', { placeholder: 'Ubicación (opcional)' }),
+    m2n = h('input', { type: 'number', step: 'any', inputmode: 'decimal', placeholder: 'm² de construcción' });
   pintar('Proyectos', est.empresa.nombre,
     proys.map((p) => {
-      const local = h('input', { placeholder: 'Nuevo local o zona común' }), tipo = h('select', {}, h('option', { value: 'local' }, 'Local'), h('option', { value: 'zona_comun' }, 'Zona común'));
+      const nom = h('input', { value: p.nombre }), m2 = h('input', { type: 'number', step: 'any', inputmode: 'decimal', value: p.m2_construccion ?? '', placeholder: 'm² de construcción' });
       return h('div', { class: 'c', style: 'display:grid;gap:8px' },
-        h('div', { class: 'row' }, h('div', {}, h('div', { class: 'b' }, p.nombre), p.ubicacion ? h('div', { class: 'mu' }, p.ubicacion) : null),
+        h('div', { class: 'row' }, h('span', { class: 'b' }, p.nombre),
           p.id === est.proyecto.id ? h('span', { class: 'tag t1' }, 'Abierto') : h('button', { class: 'btn o2 chico', onclick: () => { guardado.set('proyecto', p.id); arrancar(); } }, 'Abrir')),
-        h('div', { class: 'mu' }, (locs.filter((l) => l.proyecto_id === p.id).map((l) => l.nombre).join(' · ')) || 'Sin locales'),
-        h('div', { class: 'grid2' }, local, tipo),
+        h('div', { class: 'grid2' }, h('label', {}, 'Nombre', nom), h('label', {}, 'm² de construcción', m2)),
         h('button', { class: 'btn o2 chico', onclick: hacer(async () => {
-          if (!local.value.trim()) throw new Error('Escribe el nombre del local.');
-          await q(sb.from('locales').insert({ empresa_id: est.empresa.id, proyecto_id: p.id, nombre: local.value.trim(), tipo: tipo.value }));
-        }) }, '+ Agregar local'),
+          if (!nom.value.trim()) throw new Error('Escribe el nombre.');
+          await q(sb.from('proyectos').update({ nombre: nom.value.trim(), m2_construccion: n(m2.value) > 0 ? n(m2.value) : null }).eq('id', p.id));
+        }) }, 'Guardar cambios'),
         proys.length > 1 ? h('button', { class: 'btn o2 chico', onclick: hacer(async () => {
           if (!confirm(`¿Archivar "${p.nombre}"? No se borra nada; deja de aparecer en la lista.`)) throw new Error('Cancelado.');
           await q(sb.from('proyectos').update({ archivado_en: new Date().toISOString() }).eq('id', p.id));
           if (p.id === est.proyecto.id) guardado.quitar('proyecto');
         }) }, 'Archivar proyecto') : null);
     }),
-    h('div', { class: 'c', style: 'display:grid;gap:10px' }, h('h3', {}, 'Nuevo proyecto u obra'), nombre, ubic, nuevosLocs,
+    h('div', { class: 'c', style: 'display:grid;gap:10px' }, h('h3', {}, 'Nuevo proyecto u obra'), nombre, ubic, m2n,
       h('button', { class: 'btn', onclick: hacer(async () => {
         if (!nombre.value.trim()) throw new Error('Escribe el nombre del proyecto.');
         const id = uuid();
-        await q(sb.from('proyectos').insert({ id, empresa_id: est.empresa.id, nombre: nombre.value.trim(), ubicacion: ubic.value.trim() || null }));
-        const ns = nuevosLocs.value.split(',').map((x) => x.trim()).filter(Boolean);
-        if (ns.length) await q(sb.from('locales').insert(ns.map((n2) => ({ empresa_id: est.empresa.id, proyecto_id: id, nombre: n2 }))));
+        await q(sb.from('proyectos').insert({ id, empresa_id: est.empresa.id, nombre: nombre.value.trim(), ubicacion: ubic.value.trim() || null, m2_construccion: n(m2n.value) > 0 ? n(m2n.value) : null }));
         guardado.set('proyecto', id);
       }) }, 'Crear proyecto')),
     msg);
@@ -477,7 +463,6 @@ async function crearPrueba() {
   if (!empresaId) { empresaId = uuid(); await q(sb.from('empresas').insert({ id: empresaId, nombre: 'Mi empresa' })); }
   const proyectoId = uuid();
   await q(sb.from('proyectos').insert({ id: proyectoId, empresa_id: empresaId, nombre: 'Proyecto de prueba' }));
-  await q(sb.from('locales').insert(['Local 1', 'Local 2'].map((nombre) => ({ empresa_id: empresaId, proyecto_id: proyectoId, nombre }))));
   const cajas = await q(sb.from('cajas').select('id').eq('empresa_id', empresaId).limit(1));
   if (!cajas.length) await q(sb.from('cajas').insert({ empresa_id: empresaId, nombre: 'Caja grande', tipo: 'grande' }));
   guardado.set('empresa', empresaId); guardado.set('proyecto', proyectoId);

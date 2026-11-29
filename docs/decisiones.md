@@ -9,3 +9,5 @@
 2026-11-29 — Recomendación de Claude, aplicada: misma tecnología (web + Supabase); tablas nuevas en el mismo proyecto de Supabase (el plan gratuito limita proyectos). Motivo: no cambia lo que ya conoces y la v1 sigue intacta.
 
 2026-11-29 — Boceto aprobado. Sergio: «si, y dejar el acceso con voz calendario de obra ver caja chica y grande prestamos a trabajadores y proveedores anticipos etc». Queda: se empieza por Compra rápida; también entran voz (solo borrador), calendario de obra, caja chica y grande, préstamos a trabajadores y anticipos a proveedores. Interpretación: confirmada.
+
+2026-11-29 — Costo por m², no por local. Sergio: «no importa cuánto te costó cada local, porque a fin de cuentas es un costo general... Lo importante es costo por metro cuadrado de construcción.» Queda: el tablero muestra pagado, comprometido y presupuesto por m² de construcción del proyecto; se quitan los locales de las pantallas (la base los conserva por si se necesitan). Confirmada.

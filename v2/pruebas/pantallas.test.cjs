@@ -72,7 +72,7 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   p = await pagina({ user: { id: 'u1' } });
   await p.waitForSelector('text=Registrar compra / ticket');
   const ins = await p.evaluate(() => window.__llamadas.filter((x) => x[0] === 'insert').map((x) => x[1] + ':' + x[2].length));
-  ok(ins.join() === 'empresas:1,proyectos:1,locales:2,cajas:1', 'primera vez entra directo: crea proyecto de prueba, 2 locales y caja');
+  ok(ins.join() === 'empresas:1,proyectos:1,cajas:1', 'primera vez entra directo: crea proyecto de prueba y caja');
 
   // 3. Inicio: negativos en rojo.
   await p.evaluate(() => {
@@ -86,16 +86,17 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   ok(await p.locator('.neg', { hasText: '−$400.00' }).count() === 1, 'caja en negativo se ve en rojo (−$400.00)');
 
   await p.evaluate(() => {
-    const pr = window.__db.proyectos[0], [l1, l2] = window.__db.locales;
-    window.__db.v_costo_local.push({ proyecto_id: pr.id, local_id: l1.id, presupuesto: 30000, comprometido: 22000 }, { proyecto_id: pr.id, local_id: l2.id, presupuesto: 15000, comprometido: 17000 });
+    const pr = window.__db.proyectos[0]; pr.m2_construccion = 200;
     window.__db.cambios.push({ proyecto_id: pr.id, descripcion: 'Ventana extra', importe: 2000, estado: 'aprobado' }, { proyecto_id: pr.id, descripcion: 'Muro divisorio', importe: 5000, estado: 'pendiente' });
     window.__db.proveedores.push({ id: 'pv1', empresa_id: window.__db.empresas[0].id, nombre: 'Ferretería Centro' });
     window.__db.v_compras_resumen.push({ compra_id: 'c1', proyecto_id: pr.id, proveedor_id: 'pv1', fecha: '2026-11-25', comprometido: 2500, recibido: 2500, pagado: 1000, por_pagar: 1500, anticipo_sin_recibir: 0 },
       { compra_id: 'c2', proyecto_id: pr.id, proveedor_id: 'pv1', fecha: '2026-11-02', comprometido: -258.72, recibido: -258.72, pagado: -258.72, por_pagar: 0, anticipo_sin_recibir: 0 });
-    window.__db.compra_lineas.push({ compra_id: 'c1', descripcion: 'Cemento gris', local_id: l1.id }, { compra_id: 'c2', descripcion: 'Devolución kit', local_id: null });
+    window.__db.compra_lineas.push({ compra_id: 'c1', descripcion: 'Cemento gris', local_id: null }, { compra_id: 'c2', descripcion: 'Devolución kit', local_id: null });
   });
   await p.click('nav >> text=Cajas'); await p.click('nav >> text=Inicio');
-  await p.waitForSelector('text=Costo por local');
+  await p.click('nav >> text=Cajas'); await p.click('nav >> text=Inicio');
+  await p.waitForSelector('text=Costo por m² de construcción');
+  ok(await p.isVisible('text=Pagado por m²'), 'costo por m²: con 200 m² muestra pagado por m²');
   ok(await p.isVisible('text=1 cambio(s) por aprobar') && await p.isVisible('text=1 compra(s) por pagar'), 'alertas reales: cambios por aprobar y compras por pagar');
   if (process.env.CAPTURAS) {
     await p.screenshot({ path: process.env.CAPTURAS + '/v2_celular.png', fullPage: true });
@@ -104,12 +105,9 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
     await p.setViewportSize({ width: 390, height: 844 });
   }
 
-  await p.click('text=Proyectos y locales');
+  await p.click('.tile:has-text("Proyectos")');
   await p.waitForSelector('text=Nuevo proyecto u obra');
-  await p.fill('input[placeholder="Nuevo local o zona común"]', 'Local 3');
-  await p.click('text=+ Agregar local');
-  await p.waitForSelector('text=Local 1 · Local 2 · Local 3');
-  ok(true, 'proyectos: se ve la lista y se agrega un local');
+  ok(await p.isVisible('text=Guardar cambios'), 'proyectos: se ve la lista con m² editables');
   await p.click('nav >> text=Inicio');
   // 4. Compra: no guarda si falta algo; luego manda todo en un solo paso.
   await p.click('text=Registrar compra / ticket');
@@ -133,7 +131,7 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
 
   // 5. Materiales: usar en obra y pasar a otro local.
   await p.evaluate(() => {
-    const e = window.__db.empresas[0], pr = window.__db.proyectos[0], l1 = window.__db.locales[0];
+    const e = window.__db.empresas[0], pr = window.__db.proyectos[0], l1 = { id: null };
     window.__db.materiales.push({ id: 'm1', empresa_id: e.id, nombre: 'Cemento', unidad: 'bulto' });
     window.__db.v_existencias.push({ proyecto_id: pr.id, local_id: l1.id, material_id: 'm1', comprado: 10, recibido_neto: 10, consumido: 0, merma: 0, existencia: 10 });
   });
@@ -144,15 +142,7 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   await p.click('text=Usar en obra');
   await p.waitForTimeout(300);
   const mov = await p.evaluate(() => window.__llamadas.find((x) => x[1] === 'movimientos_inventario'));
-  ok(mov && mov[2][0].tipo === 'consumo' && mov[2][0].cantidad === 3 && mov[2][0].local_id, 'materiales: usar 3 bultos queda como consumo del local');
-  await p.click('td:has-text("Cemento")');
-  await p.fill('input[placeholder="Cantidad"]', '2');
-  await p.locator('label:has-text("Pasar a") select').selectOption({ label: 'Local 2' });
-  await p.click('text=Pasar a otro local');
-  await p.waitForTimeout(300);
-  const tr = await p.evaluate(() => window.__llamadas.find((x) => x[1] === 'registrar_traspaso'));
-  ok(tr && tr[2].p_cantidad === 2 && tr[2].p_a && tr[2].p_de !== tr[2].p_a, 'materiales: pasar 2 bultos a otro local usa traspaso');
-
+  ok(mov && mov[2][0].tipo === 'consumo' && mov[2][0].cantidad === 3, 'materiales: usar 3 bultos queda como consumo');
   // 6. Cajas: meter dinero.
   await p.click('nav >> text=Cajas');
   await p.waitForSelector('text=Meter dinero (capital o préstamo)');
