@@ -9,7 +9,7 @@ window.__llamadas = [];
 window.__db = { empresas: [], proyectos: [], locales: [], cajas: [], proveedores: [], materiales: [], cambios: [], compra_lineas: [], conceptos_obra: [{ id: 'k1', proyecto_id: '*', nombre: 'Concreto', etapa: 'obra_negra', orden: 3 }], v_costo_etapa: [], v_costo_concepto: [],
   v_proyecto_finanzas: [], v_cajas_saldo: [], v_existencias: [], v_costo_local: [], v_compras_resumen: [],
   v_contratos_saldo: [], contratos_mano_obra: [], pagos_mano_obra: [], trabajadores: [], prestamos: [],
-  v_avance_concepto: [], v_avance_proyecto: [], avances_obra: [] };
+  v_avance_concepto: [], v_avance_proyecto: [], avances_obra: [], presupuestos: [], partidas: [], v_partidas_detalle: [], generadores: [], insumos_apu: [] };
 window.__sesion = window.__sesionInicial;
 function consulta(tabla) {
   let filas = () => (window.__db[tabla] || []).slice(), filtros = [], unico = false, ins = null, upd = null;
@@ -19,6 +19,7 @@ function consulta(tabla) {
     maybeSingle() { unico = true; return api; },
     insert(x) { ins = Array.isArray(x) ? x : [x]; return api; },
     update(x) { upd = x; return api; },
+    delete() { upd = {}; return api; },
     then(ok, mal) {
       if (upd) { const d = filas().filter((r) => filtros.every((f) => f(r))); d.forEach((r) => Object.assign(r, upd));
         window.__llamadas.push(['update', tabla, upd]); return Promise.resolve({ data: d, error: null }).then(ok, mal); }
@@ -221,6 +222,34 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   await p.click('nav >> text=Inicio');
   await p.waitForSelector('text=promedio por concepto');
   ok((await p.textContent('.kpis')).includes('60%'), 'inicio: avance de obra 60% sale del calendario');
+
+  // 6d. Generadores y precio unitario sobre el presupuesto en borrador.
+  await p.evaluate(() => {
+    const pr = window.__db.proyectos[0];
+    window.__db.presupuestos.push({ id: 'pr1', proyecto_id: pr.id, version: 1, nombre: 'Presupuesto', estado: 'borrador', archivado_en: null });
+    window.__db.v_partidas_detalle.push({ partida_id: 'pa1', presupuesto_id: 'pr1', descripcion: 'Muro de block 15 cm', unidad: 'm²', concepto: 'Muros', etapa: 'obra_negra',
+      cantidad: 0, precio_unitario: 0, importe: 0, cantidad_generada: 32.5, pu_apu: 321, materiales: 231, mano_obra: 90, orden: 0 });
+    window.__db.generadores.push({ id: 'g1', partida_id: 'pa1', descripcion: 'Eje A y B', piezas: 2, largo: 5, ancho: null, alto: 2.5, cantidad: 25, orden: 0 });
+    window.__db.insumos_apu.push({ id: 'i1', partida_id: 'pa1', tipo: 'material', descripcion: 'Block 15 cm', unidad: 'pza', cantidad: 13, precio: 12, importe: 156, orden: 0 });
+  });
+  await p.click('.rap:has-text("Generadores")');
+  await p.waitForSelector('text=Muro de block 15 cm');
+  await p.click('summary:has-text("Muro de block 15 cm")');
+  ok(await p.isVisible('td:has-text("Eje A y B")') && await p.isVisible('text=material $231.00 · mano de obra $90.00'), 'generadores: se ven medidas y desglose del precio unitario');
+  await p.fill('input[placeholder="Eje o tramo"]', 'Eje 1');
+  await p.fill('.medidas input[placeholder="Largo"]', '3'); await p.fill('.medidas input[placeholder="Alto"]', '2.5');
+  await p.click('button:has-text("+ Agregar medida")');
+  await p.waitForTimeout(300);
+  const gm = await p.evaluate(() => window.__llamadas.find((x) => x[1] === 'generadores' && x[0] === 'insert'));
+  ok(gm && gm[2][0].largo === 3 && gm[2][0].alto === 2.5 && gm[2][0].ancho === null && gm[2][0].piezas === 1, 'generadores: agrega medida 1 × 3 × 2.5 (sin ancho)');
+  await p.click('summary:has-text("Muro de block 15 cm")');
+  await p.click('button:has-text("como cantidad")');
+  await p.waitForTimeout(300);
+  await p.click('summary:has-text("Muro de block 15 cm")');
+  await p.click('button:has-text("como precio unitario")');
+  await p.waitForTimeout(300);
+  const ups = await p.evaluate(() => window.__llamadas.filter((x) => x[0] === 'update' && x[1] === 'partidas').map((x) => x[2]));
+  ok(ups.some((u) => u.cantidad === 32.5) && ups.some((u) => u.precio_unitario === 321), 'generadores: pasa 32.5 m² como cantidad y $321 como precio unitario');
   await p.close();
 
   // 7. Voz: llena el borrador y NO guarda.

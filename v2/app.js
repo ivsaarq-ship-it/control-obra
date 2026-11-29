@@ -251,7 +251,7 @@ async function pantallaInicio() {
 
 // Módulos de Inicio: 4 rectángulos que se despliegan. Sin pantalla todavía = "pronto".
 const MODULOS = [
-  ['Control', [['Presupuesto vs. gasto real', null], ['Materiales y compras', 'materiales'], ['Mano de obra y estimaciones', 'pagos']]],
+  ['Control', [['Presupuesto vs. gasto real', 'generadores'], ['Materiales y compras', 'materiales'], ['Mano de obra y estimaciones', 'pagos']]],
   ['Planeación', [['Cronograma de obra', 'avance'], ['Asignación de tareas', null], ['Bitácora e incidencias', null], ['Evidencia fotográfica', null]]],
   ['Documentación', [['Control de versiones', null], ['Anotaciones y visor', null], ['RFIs y cambios', null]]],
   ['Comunicación', [['Reportes automáticos', null], ['Canal con cliente', null], ['Sin conexión y permisos', null]]],
@@ -410,6 +410,109 @@ async function pantallaAvance() {
         : h('p', { class: 'mu' }, 'Todavía no hay registros.')),
     h('p', { class: 'mu' }, 'Fotos de avance: pronto.'));
 }
+
+// ───────── Generadores y presupuesto (con precios unitarios) ─────────
+const TIPOS_APU = { material: 'Material', mano_obra: 'Mano de obra', equipo: 'Equipo' };
+async function pantallaGeneradores() {
+  const pid = est.proyecto.id;
+  const presupuestos = await q(sb.from('presupuestos').select('id,version,nombre,estado').eq('proyecto_id', pid).is('archivado_en', null).order('version', { ascending: false }));
+  const pres = presupuestos.find((p) => p.estado === 'borrador') || presupuestos.find((p) => p.estado === 'base') || null;
+  const editable = !pres || pres.estado === 'borrador';
+  const [partidas, fin] = await Promise.all([
+    pres ? q(sb.from('v_partidas_detalle').select('*').eq('presupuesto_id', pres.id).order('orden')) : [],
+    q(sb.from('v_proyecto_finanzas').select('comprometido').eq('proyecto_id', pid).maybeSingle()),
+  ]);
+  const ids = partidas.map((p) => p.partida_id);
+  const [gens, insumos] = ids.length ? await Promise.all([
+    q(sb.from('generadores').select('*').in('partida_id', ids).order('orden')),
+    q(sb.from('insumos_apu').select('*').in('partida_id', ids).order('orden')),
+  ]) : [[], []];
+  const msg = h('p', { class: 'error' });
+  const hacer = (fn) => async (ev) => {
+    msg.textContent = ''; ev.target.disabled = true;
+    try { await fn(); avisar('Guardado'); pantallaGeneradores(); } catch (e) { msg.textContent = mensaje(e); ev.target.disabled = false; }
+  };
+  const num = (ph, v) => h('input', { type: 'number', step: 'any', inputmode: 'decimal', placeholder: ph, value: v == null ? '' : v });
+  const valor = (inp) => (inp.value === '' ? null : n(inp.value));
+  const total = partidas.reduce((s, p) => s + n(p.importe), 0), gastado = n(fin && fin.comprometido);
+  const borrador = async () => {
+    if (pres && pres.estado === 'borrador') return pres.id;
+    const id = uuid();
+    await q(sb.from('presupuestos').insert({ id, empresa_id: est.empresa.id, proyecto_id: pid, version: n(presupuestos[0] && presupuestos[0].version) + 1, nombre: 'Presupuesto' }));
+    return id;
+  };
+
+  const tarjeta = (p) => {
+    const g = gens.filter((x) => x.partida_id === p.partida_id), a = insumos.filter((x) => x.partida_id === p.partida_id);
+    const gDesc = h('input', { placeholder: 'Eje o tramo' }), gPz = num('Piezas', 1), gL = num('Largo'), gA = num('Ancho'), gH = num('Alto');
+    const iTipo = h('select', {}, Object.entries(TIPOS_APU).map(([v, t]) => h('option', { value: v }, t)));
+    const iDesc = h('input', { placeholder: 'Insumo (ej. Block 15 cm)' }), iU = h('input', { placeholder: 'Unidad' }), iC = num('Cantidad por unidad'), iP = num('Precio');
+    const cant = num('Cantidad', p.cantidad), pu = num('Precio unitario', p.precio_unitario);
+    const upd = (cambio) => hacer(async () => { await q(sb.from('partidas').update(cambio).eq('id', p.partida_id)); });
+    return h('details', { class: 'per' },
+      h('summary', {}, h('span', { style: 'flex:1;min-width:0' }, h('b', {}, p.descripcion), h('div', { class: 'mu' }, `${cant_(p.cantidad)} ${p.unidad || ''} × ${fmt(p.precio_unitario)}`)),
+        h('span', { class: 'df' }, h('b', {}, fmt(p.importe)))),
+      h('div', { class: 'det' },
+        h('div', { class: 'b' }, 'Generador (medidas)'),
+        h('div', { style: 'overflow-x:auto' }, h('table', {}, h('thead', {}, h('tr', {}, ['Eje / tramo', 'Pzas', 'Largo', 'Ancho', 'Alto', 'Cantidad'].map((t, i) => h('th', { class: i ? 'n' : '' }, t)), editable ? h('th', {}) : null)),
+          h('tbody', {}, g.map((r) => h('tr', {}, h('td', {}, r.descripcion || '—'), [r.piezas, r.largo, r.ancho, r.alto].map((v) => h('td', { class: 'n' }, v == null ? '—' : cant_(v))),
+            h('td', { class: 'n b' }, cant_(r.cantidad)),
+            editable ? h('td', {}, h('button', { class: 'btn o2 chico', 'aria-label': 'Quitar medida', onclick: hacer(async () => { await q(sb.from('generadores').delete().eq('id', r.id)); }) }, '×')) : null)),
+            h('tr', { class: 'tot' }, h('td', { colspan: 5 }, 'Total generado'), h('td', { class: 'n' }, cant_(p.cantidad_generada)), editable ? h('td', {}) : null)))),
+        editable ? [h('div', { class: 'medidas' }, gDesc, gPz, gL, gA, gH),
+          h('button', { class: 'btn o2', onclick: hacer(async () => {
+            if (valor(gL) == null && valor(gA) == null && valor(gH) == null) throw new Error('Escribe al menos una medida.');
+            await q(sb.from('generadores').insert({ id: uuid(), empresa_id: est.empresa.id, partida_id: p.partida_id, descripcion: gDesc.value.trim() || null,
+              piezas: valor(gPz) ?? 1, largo: valor(gL), ancho: valor(gA), alto: valor(gH), orden: g.length }));
+          }) }, '+ Agregar medida'),
+          n(p.cantidad_generada) > 0 && n(p.cantidad_generada) !== n(p.cantidad)
+            ? h('button', { class: 'btn', onclick: upd({ cantidad: n(p.cantidad_generada) }) }, `Usar ${cant_(p.cantidad_generada)} ${p.unidad || ''} como cantidad`) : null] : null,
+        h('div', { class: 'b' }, 'Precio unitario (análisis)'),
+        a.length ? a.map((r) => h('div', { class: 'mov' }, h('span', {}, r.descripcion, h('div', { class: 'mu' }, `${TIPOS_APU[r.tipo]} · ${cant_(r.cantidad)} ${r.unidad || ''} × ${fmt(r.precio)}`)),
+          h('span', {}, fmt(r.importe), editable ? h('button', { class: 'btn o2 chico', style: 'margin-left:6px', 'aria-label': 'Quitar insumo', onclick: hacer(async () => { await q(sb.from('insumos_apu').delete().eq('id', r.id)); }) }, '×') : null)))
+          : h('p', { class: 'mu' }, 'Sin insumos todavía.'),
+        h('div', { class: 'mov' }, h('b', {}, `Precio por ${p.unidad || 'unidad'}`), h('b', {}, fmt(p.pu_apu),
+          p.mano_obra ? h('div', { class: 'mu' }, `material ${fmt(p.materiales)} · mano de obra ${fmt(p.mano_obra)}`) : null)),
+        editable ? [h('div', { class: 'grid2' }, h('label', {}, 'Tipo', iTipo), iU), iDesc, h('div', { class: 'grid2' }, iC, iP),
+          h('button', { class: 'btn o2', onclick: hacer(async () => {
+            if (!iDesc.value.trim()) throw new Error('Escribe el insumo.');
+            await q(sb.from('insumos_apu').insert({ id: uuid(), empresa_id: est.empresa.id, partida_id: p.partida_id, tipo: iTipo.value, descripcion: iDesc.value.trim(),
+              unidad: iU.value.trim() || null, cantidad: n(iC.value), precio: n(iP.value), orden: a.length }));
+          }) }, '+ Agregar insumo'),
+          n(p.pu_apu) > 0 && n(p.pu_apu) !== n(p.precio_unitario)
+            ? h('button', { class: 'btn', onclick: upd({ precio_unitario: n(p.pu_apu) }) }, `Usar ${fmt(p.pu_apu)} como precio unitario`) : null,
+          h('div', { class: 'grid2' }, h('label', {}, 'Cantidad', cant), h('label', {}, 'Precio unitario', pu)),
+          h('button', { class: 'btn o2', onclick: upd({ cantidad: n(cant.value), precio_unitario: n(pu.value) }) }, 'Guardar a mano')] : null));
+  };
+
+  const nDesc = h('input', { placeholder: 'Ej. Muro de block 15 cm' }), nU = h('input', { placeholder: 'Unidad (m², ml, m³, pza)' });
+  const nCon = h('select', {}, est.conceptos.map((c) => h('option', { value: c.id }, c.nombre)));
+  pintar('Generadores y presupuesto', est.proyecto.nombre + (pres ? ` · versión ${pres.version} (${pres.estado === 'base' ? 'base, congelado' : 'borrador'})` : ''),
+    h('div', { class: 'kpis' },
+      h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Presupuesto'), h('div', { class: 'v' }, fmt(total))),
+      h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Gastado'), h('div', { class: 'v' }, fmt(gastado))),
+      h('div', { class: 'kpi ' + (total - gastado < 0 ? 'rojo' : '') }, h('div', { class: 't' }, 'Diferencia'), h('div', { class: 'v' }, dinero(total - gastado)))),
+    !editable ? h('div', { class: 'al am' }, ic('alerta'), 'Presupuesto base congelado.',
+      h('button', { class: 'btn o2 chico', style: 'margin-left:auto', onclick: hacer(async () => { await q(sb.rpc('nueva_version_presupuesto', { p_origen: pres.id })); }) }, 'Nueva versión')) : null,
+    partidas.length ? Object.keys(ETAPAS).map((et) => {
+      const ps = partidas.filter((p) => (p.etapa || 'sin_etapa') === et);
+      return ps.length ? [h('div', { class: 'sec' }, `${ETAPAS[et]} · ${fmt(ps.reduce((s, p) => s + n(p.importe), 0))}`), ps.map(tarjeta)] : null;
+    }) : h('div', { class: 'c mu' }, 'Todavía no hay conceptos. Agrega el primero abajo.'),
+    editable ? h('details', { class: 'per' }, h('summary', {}, h('b', { style: 'color:var(--nar)' }, '+ Agregar concepto')),
+      h('div', { class: 'det' }, nDesc, h('label', {}, 'Va en', nCon), nU,
+        h('button', { class: 'btn', onclick: hacer(async () => {
+          if (!nDesc.value.trim()) throw new Error('Escribe el concepto.');
+          const presId = await borrador();
+          await q(sb.from('partidas').insert({ id: uuid(), empresa_id: est.empresa.id, presupuesto_id: presId, descripcion: nDesc.value.trim(), unidad: nU.value.trim() || null,
+            concepto_id: nCon.value || null, orden: partidas.length }));
+        }) }, 'Agregar'))) : null,
+    msg,
+    editable && partidas.length ? h('button', { class: 'btn o2', onclick: hacer(async () => {
+      if (!window.confirm('¿Aprobar como presupuesto base? Ya no se podrá editar; los cambios irán en una nueva versión.')) throw new Error('No se aprobó.');
+      await q(sb.rpc('aprobar_presupuesto', { p_presupuesto: pres.id }));
+    }) }, 'Aprobar como presupuesto base') : null);
+}
+const cant_ = (x) => cant(x);
 
 // Pantallas que todavía no existen: avisan en vez de fallar.
 const pantallaPronto = (titulo, texto) => async () => pintar(titulo, est.proyecto.nombre, h('div', { class: 'c' }, h('h3', {}, 'En construcción'), h('p', { class: 'mu' }, texto)));
@@ -666,7 +769,7 @@ async function pantallaProyectos() {
 const PANTALLAS = { proyectos: pantallaProyectos, inicio: pantallaInicio, compra: pantallaCompra, materiales: pantallaMateriales, cajas: pantallaCajas,
   corte: pantallaCorte, pagos: pantallaPagos,
   avance: pantallaAvance,
-  generadores: pantallaPronto('Generadores', 'Aquí irán los conceptos con su desglose (cantidad, unidad, precio unitario e importe).') };
+  generadores: pantallaGeneradores };
 
 // Primera vez: entra directo con un proyecto de prueba (se cambia o archiva después en Proyectos).
 async function crearPrueba() {
