@@ -62,6 +62,8 @@ nav#nav .mic svg { width:26px; height:26px; }
 @media (min-width:900px) { .tiles { grid-template-columns:repeat(6,1fr); } }
 .kpi.rojo .v { color:var(--rojo); }
 .verde { color:var(--verde); } .rojo { color:var(--rojo); }
+.gantt { position:relative; height:8px; background:var(--fondo); border-radius:4px; margin-top:6px; overflow:hidden; }
+.gantt i { position:absolute; left:0; top:0; bottom:0; border-radius:4px; } .gantt .plan { background:var(--borde); } .gantt .real { background:var(--verde); }
 .per { background:var(--tarjeta); border:1px solid var(--borde); border-radius:12px; box-shadow:0 1px 4px #0001; overflow:hidden; }
 .per summary { list-style:none; cursor:pointer; padding:12px 14px; display:flex; justify-content:space-between; align-items:center; gap:10px; }
 .per summary::-webkit-details-marker { display:none; }

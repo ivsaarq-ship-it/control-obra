@@ -8,7 +8,8 @@ const FALSO = `
 window.__llamadas = [];
 window.__db = { empresas: [], proyectos: [], locales: [], cajas: [], proveedores: [], materiales: [], cambios: [], compra_lineas: [], conceptos_obra: [{ id: 'k1', proyecto_id: '*', nombre: 'Concreto', etapa: 'obra_negra', orden: 3 }], v_costo_etapa: [], v_costo_concepto: [],
   v_proyecto_finanzas: [], v_cajas_saldo: [], v_existencias: [], v_costo_local: [], v_compras_resumen: [],
-  v_contratos_saldo: [], contratos_mano_obra: [], pagos_mano_obra: [], trabajadores: [], prestamos: [] };
+  v_contratos_saldo: [], contratos_mano_obra: [], pagos_mano_obra: [], trabajadores: [], prestamos: [],
+  v_avance_concepto: [], v_avance_proyecto: [], avances_obra: [] };
 window.__sesion = window.__sesionInicial;
 function consulta(tabla) {
   let filas = () => (window.__db[tabla] || []).slice(), filtros = [], unico = false, ins = null, upd = null;
@@ -114,7 +115,7 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   // Módulos: 4 rectángulos que se despliegan.
   ok(await p.locator('.mod summary').count() === 4, 'módulos: Control, Planeación, Documentación, Comunicación');
   await p.click('summary:has-text("Planeación")');
-  ok(await p.isVisible('text=Cronograma de obra · pronto'), 'módulo se despliega y marca lo pendiente como "pronto"');
+  ok(await p.isVisible('text=Asignación de tareas · pronto'), 'módulo se despliega y marca lo pendiente como "pronto"');
   // Corte del día y botón atrás.
   await p.evaluate(() => { window.__db.v_compras_resumen.push({ compra_id: 'c3', proyecto_id: window.__db.proyectos[0].id, proveedor_id: 'pv1', fecha: new Date().toLocaleDateString('en-CA'), comprometido: 800, pagado: 500, por_pagar: 300 }); });
   await p.click('nav >> text=Corte');
@@ -197,6 +198,29 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   await p.waitForTimeout(300);
   const ct = await p.evaluate(() => window.__llamadas.find((x) => x[1] === 'contratos_mano_obra' && x[0] === 'insert'));
   ok(ct && ct[2][0].monto_contratado === 8000 && ct[2][0].forma_pago === 'destajo', 'pagos: agregar persona crea trabajador y contrato de $8,000');
+
+  // 6c. Avance de obra: calendario plan vs real, registro del día y % en Inicio.
+  await p.evaluate(() => {
+    const pr = window.__db.proyectos[0];
+    window.__db.v_avance_concepto.push(
+      { concepto_id: 'ac1', proyecto_id: pr.id, nombre: 'Excavación y cimentación', etapa: 'obra_negra', orden: 2, inicio_plan: '2026-11-01', fin_plan: '2026-11-10', avance_real: 100, avance_plan: 100, fin_real: '2026-11-09' },
+      { concepto_id: 'ac2', proyecto_id: pr.id, nombre: 'Concreto', etapa: 'obra_negra', orden: 3, inicio_plan: '2026-11-20', fin_plan: '2026-12-05', avance_real: 20, avance_plan: 60 });
+    window.__db.v_avance_proyecto.push({ proyecto_id: pr.id, avance_real: 60, avance_plan: 80, conceptos: 2 });
+  });
+  await p.click('nav >> text=Avance');
+  await p.waitForSelector('text=Registrar avance de hoy');
+  ok(await p.isVisible('text=Terminado 09/11') && await p.isVisible('.tag.t3:has-text("Atrasado")'), 'avance: cimentación terminada y concreto atrasado (20% vs 60%)');
+  ok((await p.textContent('.kpis')).includes('-20%'), 'avance: desvío del proyecto −20% (60 real vs 80 plan)');
+  await p.selectOption('.c select', 'ac2');
+  await p.fill('input[placeholder="% acumulado (0 a 100)"]', '35');
+  await p.fill('input[placeholder^="Qué se hizo"]', '2 m³');
+  await p.click('button:has-text("Guardar avance")');
+  await p.waitForTimeout(300);
+  const av = await p.evaluate(() => window.__llamadas.find((x) => x[1] === 'avances_obra'));
+  ok(av && av[2][0].concepto_id === 'ac2' && av[2][0].avance === 35 && av[2][0].hecho === '2 m³', 'avance: guarda 35% de Concreto con lo que se hizo');
+  await p.click('nav >> text=Inicio');
+  await p.waitForSelector('text=promedio por concepto');
+  ok((await p.textContent('.kpis')).includes('60%'), 'inicio: avance de obra 60% sale del calendario');
   await p.close();
 
   // 7. Voz: llena el borrador y NO guarda.

@@ -154,7 +154,7 @@ function pantallaArranque() {
 // ───────── Inicio ─────────
 async function pantallaInicio() {
   const pid = est.proyecto.id;
-  const [fin, cajas, cambios, compras, provs, etapas, conceptos, personas] = await Promise.all([
+  const [fin, cajas, cambios, compras, provs, etapas, conceptos, personas, avProy] = await Promise.all([
     q(sb.from('v_proyecto_finanzas').select('*').eq('proyecto_id', pid).maybeSingle()),
     q(sb.from('v_cajas_saldo').select('*').eq('empresa_id', est.empresa.id)),
     q(sb.from('cambios').select('id,descripcion,importe,estado').eq('proyecto_id', pid).is('archivado_en', null).order('creado_en', { ascending: false }).limit(6)),
@@ -163,6 +163,7 @@ async function pantallaInicio() {
     q(sb.from('v_costo_etapa').select('*').eq('proyecto_id', pid)),
     q(sb.from('v_costo_concepto').select('*').eq('proyecto_id', pid)),
     q(sb.from('v_contratos_saldo').select('falta,finiquitado').eq('proyecto_id', pid)).catch(() => []), // sin la 004 aplicada no truena
+    q(sb.from('v_avance_proyecto').select('avance_real').eq('proyecto_id', pid).maybeSingle()).catch(() => null), // sin la 005 tampoco
   ]);
   const faltaManoObra = personas.filter((p) => !p.finiquitado).reduce((s, p) => s + Math.max(0, n(p.falta)), 0);
   const lineas = compras.length ? await q(sb.from('compra_lineas').select('compra_id,descripcion,local_id').in('compra_id', compras.map((c) => c.compra_id))) : [];
@@ -171,11 +172,12 @@ async function pantallaInicio() {
   const kpi = (t, v, ayuda, cls = '', barra = null) => h('div', { class: 'kpi ' + cls }, h('div', { class: 't' }, t), h('div', { class: 'v' }, dinero(v)),
     barra != null ? h('div', { class: 'barra' }, h('i', { style: `width:${Math.max(0, Math.min(100, barra))}%` })) : null, ayuda ? h('div', { class: 't' }, ayuda) : null);
   const vigente = n(f.presupuesto_vigente), disponible = vigente - n(f.comprometido);
-  // Avance de obra: rojo → naranja → amarillo → verde. Se llena cuando exista el registro de avance.
-  const avance = 0;
+  // Avance de obra: rojo → naranja → amarillo → verde. Sale del calendario de obra.
+  const avance = Math.round(n(avProy && avProy.avance_real));
   const colorAvance = avance < 25 ? 'var(--rojo)' : avance < 50 ? 'var(--nar)' : avance < 75 ? '#d4a106' : 'var(--verde)';
   const kpiAvance = h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Avance de obra'), h('div', { class: 'v', style: `color:${colorAvance}` }, avance + '%'),
-    h('div', { class: 'barra' }, h('i', { style: `width:${avance}%;background:${colorAvance}` })), h('div', { class: 't' }, 'sin registros aún'));
+    h('div', { class: 'barra' }, h('i', { style: `width:${avance}%;background:${colorAvance}` })), h('div', { class: 't' }, avProy ? 'promedio por concepto' : 'sin registros aún'));
+  kpiAvance.onclick = () => ir('avance');
 
   // Lo que requiere atención (todo sale de datos reales).
   const alertas = [];
@@ -250,7 +252,7 @@ async function pantallaInicio() {
 // Módulos de Inicio: 4 rectángulos que se despliegan. Sin pantalla todavía = "pronto".
 const MODULOS = [
   ['Control', [['Presupuesto vs. gasto real', null], ['Materiales y compras', 'materiales'], ['Mano de obra y estimaciones', 'pagos']]],
-  ['Planeación', [['Cronograma de obra', null], ['Asignación de tareas', null], ['Bitácora e incidencias', null], ['Evidencia fotográfica', null]]],
+  ['Planeación', [['Cronograma de obra', 'avance'], ['Asignación de tareas', null], ['Bitácora e incidencias', null], ['Evidencia fotográfica', null]]],
   ['Documentación', [['Control de versiones', null], ['Anotaciones y visor', null], ['RFIs y cambios', null]]],
   ['Comunicación', [['Reportes automáticos', null], ['Canal con cliente', null], ['Sin conexión y permisos', null]]],
 ];
@@ -348,6 +350,65 @@ async function pantallaPagos() {
         }) }, 'Agregar'))),
     msg,
     h('button', { class: 'btn o2', onclick: () => ir('cajas') }, ic('caja'), 'Ver cajas y meter dinero'));
+}
+
+// ───────── Avance de obra: calendario (plan vs real por concepto) ─────────
+const fechaCorta = (d) => d ? String(d).slice(5).split('-').reverse().join('/') : '—';
+async function pantallaAvance() {
+  const pid = est.proyecto.id;
+  const [conceptos, total, registros] = await Promise.all([
+    q(sb.from('v_avance_concepto').select('*').eq('proyecto_id', pid).order('orden')),
+    q(sb.from('v_avance_proyecto').select('*').eq('proyecto_id', pid).maybeSingle()),
+    q(sb.from('avances_obra').select('id,concepto_id,fecha,avance,hecho,cancelado_en').eq('proyecto_id', pid).order('fecha', { ascending: false }).limit(15)),
+  ]);
+  const t = total || {}, msg = h('p', { class: 'error' });
+  const nombre = Object.fromEntries(conceptos.map((c) => [c.concepto_id, c.nombre]));
+  const hacer = (fn) => async (ev) => {
+    msg.textContent = ''; ev.target.disabled = true;
+    try { await fn(); avisar('Guardado'); pantallaAvance(); } catch (e) { msg.textContent = mensaje(e); ev.target.disabled = false; }
+  };
+  const real = n(t.avance_real), plan = t.avance_plan == null ? null : n(t.avance_plan), desvio = plan == null ? null : Math.round((real - plan) * 10) / 10;
+  const kpiTxt = (titulo, valor, cls = '') => h('div', { class: 'kpi ' + cls }, h('div', { class: 't' }, titulo), h('div', { class: 'v' }, valor));
+  const selC = h('select', {}, conceptos.map((c) => h('option', { value: c.concepto_id }, c.nombre)));
+  const pct = h('input', { type: 'number', min: 0, max: 100, inputmode: 'numeric', placeholder: '% acumulado (0 a 100)' });
+  const hecho = h('input', { placeholder: 'Qué se hizo (ej. 2 m³, 1 muro)' });
+  const fila = (c) => {
+    const ini = h('input', { type: 'date', value: c.inicio_plan || '' }), fin = h('input', { type: 'date', value: c.fin_plan || '' });
+    const ar = n(c.avance_real), apl = c.avance_plan == null ? null : n(c.avance_plan);
+    const estado = ar >= 100 ? h('span', { class: 'tag t1' }, 'Terminado ' + fechaCorta(c.fin_real))
+      : apl != null && ar + 5 < apl ? h('span', { class: 'tag t3' }, 'Atrasado')
+      : ar > 0 ? h('span', { class: 'tag t4' }, 'En curso') : h('span', { class: 'tag t2' }, 'Pendiente');
+    return h('details', { class: 'per' },
+      h('summary', {}, h('span', { style: 'flex:1;min-width:0' }, h('b', {}, c.nombre),
+        h('div', { class: 'mu' }, c.inicio_plan ? fechaCorta(c.inicio_plan) + ' → ' + fechaCorta(c.fin_plan) : 'Sin fechas'),
+        h('div', { class: 'gantt' }, apl != null ? h('i', { class: 'plan', style: `width:${apl}%` }) : null, h('i', { class: 'real', style: `width:${ar}%` }))),
+        h('span', { class: 'df' }, h('b', {}, ar + '%'), h('br'), estado)),
+      h('div', { class: 'det' },
+        h('div', { class: 'mov' }, h('span', {}, 'Plan a hoy'), h('b', {}, apl == null ? '—' : apl + '%')),
+        h('div', { class: 'mov' }, h('span', {}, 'Inicio real'), h('b', {}, fechaCorta(c.inicio_real))),
+        h('div', { class: 'grid2' }, h('label', {}, 'Inicio plan', ini), h('label', {}, 'Fin plan', fin)),
+        h('button', { class: 'btn o2', onclick: hacer(async () => {
+          if (ini.value && fin.value && fin.value < ini.value) throw new Error('El fin no puede ser antes del inicio.');
+          await q(sb.from('conceptos_obra').update({ inicio_plan: ini.value || null, fin_plan: fin.value || null }).eq('id', c.concepto_id));
+        }) }, 'Guardar fechas')));
+  };
+  const vivos = registros.filter((r) => !r.cancelado_en);
+  pintar('Avance de obra', est.proyecto.nombre,
+    h('div', { class: 'kpis' }, kpiTxt('Avance real', real + '%'), kpiTxt('Plan a hoy', plan == null ? '—' : plan + '%'),
+      kpiTxt('Desvío', desvio == null ? '—' : (desvio > 0 ? '+' : '') + desvio + '%', desvio != null && desvio < 0 ? 'rojo' : '')),
+    h('div', { class: 'c', style: 'display:grid;gap:10px' }, h('div', { class: 'b' }, 'Registrar avance de hoy'),
+      h('label', {}, 'Concepto', selC), pct, hecho,
+      h('button', { class: 'btn', onclick: hacer(async () => {
+        const v = n(pct.value);
+        if (pct.value === '' || v < 0 || v > 100) throw new Error('Escribe el % acumulado (0 a 100).');
+        await q(sb.from('avances_obra').insert({ id: uuid(), empresa_id: est.empresa.id, proyecto_id: pid, concepto_id: selC.value, fecha: hoy(), avance: v, hecho: hecho.value.trim() || null }));
+      }) }, 'Guardar avance'), msg),
+    h('div', { class: 'leyenda' }, h('span', {}, h('i', { style: 'background:var(--borde)' }), 'Plan'), h('span', {}, h('i', { style: 'background:var(--verde)' }), 'Real')),
+    Object.keys(ETAPAS).map((et) => { const cs = conceptos.filter((c) => c.etapa === et); return cs.length ? [h('div', { class: 'sec' }, ETAPAS[et]), cs.map(fila)] : null; }),
+    h('div', { class: 'c' }, h('h3', {}, 'Registros recientes'),
+      vivos.length ? vivos.map((r) => h('div', { class: 'mov' }, h('span', {}, nombre[r.concepto_id] || '—', h('div', { class: 'mu' }, fechaCorta(r.fecha) + (r.hecho ? ' · ' + r.hecho : ''))), h('b', {}, n(r.avance) + '%')))
+        : h('p', { class: 'mu' }, 'Todavía no hay registros.')),
+    h('p', { class: 'mu' }, 'Fotos de avance: pronto.'));
 }
 
 // Pantallas que todavía no existen: avisan en vez de fallar.
@@ -604,7 +665,7 @@ async function pantallaProyectos() {
 
 const PANTALLAS = { proyectos: pantallaProyectos, inicio: pantallaInicio, compra: pantallaCompra, materiales: pantallaMateriales, cajas: pantallaCajas,
   corte: pantallaCorte, pagos: pantallaPagos,
-  avance: pantallaPronto('Avance de obra', 'Aquí irán el calendario de obra, el avance por concepto y las fotos de avance.'),
+  avance: pantallaAvance,
   generadores: pantallaPronto('Generadores', 'Aquí irán los conceptos con su desglose (cantidad, unidad, precio unitario e importe).') };
 
 // Primera vez: entra directo con un proyecto de prueba (se cambia o archiva después en Proyectos).
