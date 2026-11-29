@@ -6,7 +6,23 @@
 *{box-sizing:border-box}body{margin:0;font:14px/1.35 system-ui,Segoe UI,Roboto,sans-serif;background:#cfd6de;color:var(--txt)}
 .neg{color:var(--rojo);font-weight:700}.mu{color:var(--mu)}.b{font-weight:700}
 /* ── Celular ── */
-.cel{width:390px;height:844px;background:var(--fondo);overflow:hidden;position:relative}
+.cel{width:390px;min-height:844px;background:var(--fondo);overflow:hidden;position:relative;padding-bottom:84px}
+.rapidas{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:0 12px}
+.rap{background:var(--tar);border-radius:12px;padding:10px 4px;text-align:center;font-size:11px;font-weight:700;color:var(--azul);box-shadow:0 1px 4px #0001}
+.rap svg{width:24px;height:24px;display:block;margin:0 auto 4px;stroke:var(--azul);fill:none;stroke-width:1.8}
+.sec{margin:14px 12px 6px;font-size:12px;font-weight:800;color:var(--mu);letter-spacing:.04em;text-transform:uppercase}
+.aten{margin:0 12px;display:grid;gap:8px}.al{display:flex;gap:10px;align-items:center;background:var(--tar);border-radius:12px;padding:10px 12px;border-left:5px solid var(--rojo);font-size:13px}
+.al.am{border-left-color:var(--nar)}.al .d{margin-left:auto;font-weight:800}
+.hoy{margin:0 12px;background:var(--tar);border-radius:12px;padding:10px 12px;display:grid;grid-template-columns:repeat(3,1fr);text-align:center;gap:6px}
+.hoy .v{font-size:18px;font-weight:800}.hoy .t{font-size:11px;color:var(--mu)}
+.av{display:grid;gap:4px;margin-top:6px;font-size:10px;color:var(--mu)}.av .barra{margin:0}.av .barra i.f{background:var(--verde)}
+.navcel{position:absolute;bottom:0;left:0;right:0;height:64px;background:var(--tar);border-top:1px solid var(--borde);display:grid;grid-template-columns:repeat(5,1fr);align-items:center;text-align:center;font-size:11px;color:var(--mu)}
+.navcel svg{width:22px;height:22px;display:block;margin:0 auto 2px;stroke:currentColor;fill:none;stroke-width:1.8}.navcel .on{color:var(--azul);font-weight:800}
+.navcel .micc{margin:-34px auto 0;width:62px;height:62px;border-radius:50%;background:#1f2a37;display:grid;place-items:center;box-shadow:0 4px 12px #0004}
+.navcel .micc svg{stroke:#fff;width:26px;height:26px;margin:0}
+.chips{display:flex;gap:6px}.chip{padding:5px 10px;border-radius:14px;border:1px solid var(--borde);font-size:12px;background:#fff}.chip.on{background:var(--azul);color:#fff;border-color:var(--azul)}
+.tres{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px}
+.plist .r{display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid var(--borde);font-size:13px}
 .top{background:linear-gradient(135deg,var(--azul),var(--azul2));color:#fff;padding:18px 16px 54px}
 .top .emp{font-size:13px;opacity:.85}.top select{margin-top:6px;width:100%;padding:10px;border-radius:10px;border:0;font:600 15px system-ui;color:var(--txt)}
 .kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:-40px 12px 0;position:relative}
@@ -21,7 +37,7 @@
 .mic{position:absolute;right:16px;bottom:22px;width:60px;height:60px;border-radius:50%;background:#1f2a37;display:grid;place-items:center;box-shadow:0 4px 12px #0004}
 .mic svg{width:26px;height:26px;stroke:#fff;fill:none;stroke-width:2}
 /* ── Computadora ── */
-.pc{width:1366px;height:860px;background:var(--fondo);display:grid;grid-template-columns:230px 1fr}
+.pc{width:1366px;min-height:860px;background:var(--fondo);display:grid;grid-template-columns:230px 1fr}
 .side{background:#14324f;color:#cfe0f0;padding:16px 0}.side .logo{color:#fff;font-weight:800;font-size:17px;padding:0 18px 16px}
 .side .it{padding:10px 18px;display:flex;gap:10px;align-items:center}.side .it.on{background:#0f5e9c;color:#fff;border-left:4px solid var(--nar)}
 .side svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8}
@@ -52,6 +68,9 @@ td.n,th.n{text-align:right}tr.cap td{background:#5b6472;color:#fff;font-weight:7
  <symbol id="i-rep" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
  <symbol id="i-plano" viewBox="0 0 24 24"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/></symbol>
  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></symbol>
+ <symbol id="i-alerta" viewBox="0 0 24 24"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/></symbol>
+ <symbol id="i-check" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 12l3 3 5-6"/></symbol>
+ <symbol id="i-mas" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></symbol>
  <symbol id="i-casa" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8M5 9v11h14V9"/></symbol>
 </svg>
 
@@ -61,27 +80,44 @@ td.n,th.n{text-align:right}tr.cap td{background:#5b6472;color:#fff;font-weight:7
   <div class="top"><div class="emp">IVSa · Proyecto y Construcción</div>
     <select><option>Plaza Cerro del Tesoro</option></select></div>
   <div class="kpis">
-    <div class="kpi"><div class="t">Invertido</div><div class="v">$184,320</div><div class="barra"><i style="width:46%"></i></div></div>
+    <div class="kpi"><div class="t">Invertido</div><div class="v">$184,320</div><div class="t">de $398,500</div></div>
     <div class="kpi"><div class="t">Por pagar</div><div class="v">$12,860</div><div class="t">3 compras</div></div>
-    <div class="kpi"><div class="t">Caja chica</div><div class="v neg">−$400</div><div class="t">de tu bolsa</div></div>
+    <div class="kpi"><div class="t">Avance</div><div class="av"><span>Obra 38%</span><div class="barra"><i class="f" style="width:38%"></i></div><span>Dinero 46%</span><div class="barra"><i style="width:46%"></i></div></div></div>
   </div>
-  <div class="tiles">
-    <div class="tile prin"><svg><use href="#i-ticket"/></svg>Registrar compra / ticket</div>
+  <div class="tiles" style="padding-bottom:10px"><div class="tile prin"><svg><use href="#i-ticket"/></svg>Registrar compra / ticket</div></div>
+  <div class="rapidas">
+    <div class="rap"><svg><use href="#i-foto"/></svg>Foto</div>
+    <div class="rap"><svg><use href="#i-mat"/></svg>Usar material</div>
+    <div class="rap"><svg><use href="#i-check"/></svg>Avance</div>
+    <div class="rap"><svg><use href="#i-bit"/></svg>Nota del día</div>
+  </div>
+  <div class="sec">Requiere tu atención</div>
+  <div class="aten">
+    <div class="al"><svg width="20" height="20" style="stroke:var(--rojo);fill:none;stroke-width:2"><use href="#i-alerta"/></svg>Losa atrasada 3 días<span class="d">Calendario</span></div>
+    <div class="al am"><svg width="20" height="20" style="stroke:var(--nar);fill:none;stroke-width:2"><use href="#i-alerta"/></svg>2 cambios por aprobar<span class="d">$8,500</span></div>
+    <div class="al"><svg width="20" height="20" style="stroke:var(--rojo);fill:none;stroke-width:2"><use href="#i-alerta"/></svg>Caja chica en negativo<span class="d neg">−$400</span></div>
+  </div>
+  <div class="sec">Hoy en obra</div>
+  <div class="hoy"><div><div class="v">6</div><div class="t">Trabajadores</div></div><div><div class="v">4</div><div class="t">Fotos</div></div><div><div class="v">2</div><div class="t">Pendientes</div></div></div>
+  <div class="sec">Módulos</div>
+  <div class="tiles" style="padding-top:0">
     <div class="tile"><svg><use href="#i-mat"/></svg>Materiales</div>
     <div class="tile"><svg><use href="#i-caja"/></svg>Cajas</div>
-    <div class="tile"><svg><use href="#i-pres"/></svg>Presupuesto</div>
+    <div class="tile"><svg><use href="#i-pres"/></svg>Presupuesto y cambios</div>
     <div class="tile"><svg><use href="#i-cal"/></svg>Calendario</div>
     <div class="tile"><svg><use href="#i-prest"/></svg>Préstamos y anticipos</div>
-    <div class="tile"><svg><use href="#i-foto"/></svg>Fotos</div>
     <div class="tile"><svg><use href="#i-plano"/></svg>Planos</div>
-    <div class="tile"><svg><use href="#i-bit"/></svg>Bitácora</div>
+    <div class="tile"><svg><use href="#i-check"/></svg>Pendientes</div>
+    <div class="tile"><svg><use href="#i-bit"/></svg>Bitácora y fotos</div>
     <div class="tile"><svg><use href="#i-rep"/></svg>Reportes</div>
   </div>
-  <div class="lista"><div class="b" style="margin-bottom:4px">Últimos movimientos</div>
-    <div class="r"><span>Cemento · Ferretería Centro</span><span>$2,500</span></div>
-    <div class="r"><span>Devolución kit · Home Depot</span><span class="neg">−$258.72</span></div>
-    <div class="r" style="border:0"><span>Anticipo herrería</span><span>$2,500</span></div></div>
-  <div class="mic"><svg><use href="#i-mic"/></svg></div>
+  <div class="navcel">
+    <div class="on"><svg><use href="#i-casa"/></svg>Inicio</div>
+    <div><svg><use href="#i-ticket"/></svg>Compras</div>
+    <div><div class="micc"><svg><use href="#i-mic"/></svg></div></div>
+    <div><svg><use href="#i-mat"/></svg>Materiales</div>
+    <div><svg><use href="#i-mas"/></svg>Más</div>
+  </div>
 </div>
 
 <!-- ══ COMPUTADORA ══ -->
@@ -110,7 +146,7 @@ td.n,th.n{text-align:right}tr.cap td{background:#5b6472;color:#fff;font-weight:7
     </div>
     <div class="dos">
       <div class="panel"><h3>Costo por local</h3>
-        <svg viewBox="0 0 540 210" width="100%" height="210">
+        <svg viewBox="0 0 570 210" width="100%" height="210">
           <g font-size="11" fill="#6b7785"><text x="0" y="200">0</text><line x1="30" y1="190" x2="520" y2="190" stroke="#dbe2ea"/></g>
           <g transform="translate(50,0)">
             <rect x="0" y="40" width="26" height="150" fill="#0f5e9c"/><rect x="30" y="70" width="26" height="120" fill="#16c7ee"/><rect x="60" y="85" width="26" height="105" fill="#e8891c"/>
@@ -133,7 +169,26 @@ td.n,th.n{text-align:right}tr.cap td{background:#5b6472;color:#fff;font-weight:7
         <div class="leyenda"><span><i style="background:#1b7f3b"></i>Terminado</span><span><i style="background:#e8891c"></i>En curso</span><span><i style="background:#c62828"></i>Atrasado</span></div>
       </div>
     </div>
-    <div class="panel"><h3>Compras recientes</h3>
+    <div class="tres">
+      <div class="panel"><h3>Avance de obra vs dinero</h3>
+        <div class="plist">
+          <div class="r"><span>Avance físico</span><b>38%</b></div><div class="barra" style="height:10px"><i style="width:38%;background:var(--verde)"></i></div>
+          <div class="r" style="margin-top:8px"><span>Dinero pagado</span><b>46%</b></div><div class="barra" style="height:10px"><i style="width:46%"></i></div>
+          <p class="mu" style="margin:10px 0 0">Vas pagando más rápido de lo que avanza la obra (+8%).</p></div></div>
+      <div class="panel"><h3>Requiere tu atención</h3>
+        <div class="plist">
+          <div class="r"><span>Losa atrasada</span><span class="neg">3 días</span></div>
+          <div class="r"><span>Cambios por aprobar (2)</span><b>$8,500</b></div>
+          <div class="r"><span>Caja chica en negativo</span><span class="neg">−$400</span></div>
+          <div class="r" style="border:0"><span>Cemento por agotarse · Local 1</span><b>4 bultos</b></div></div></div>
+      <div class="panel"><h3>Cambios a presupuesto</h3>
+        <div class="plist">
+          <div class="r"><span>Ventana extra · Local 2</span><span class="tag t1">Aprobado</span></div>
+          <div class="r"><span>Muro divisorio · Local 3</span><span class="tag t2">Pendiente</span></div>
+          <div class="r"><span>Reducción de piso · Zona común</span><span class="tag t2">Pendiente</span></div>
+          <div class="r" style="border:0"><span>Pendientes no suman al presupuesto</span><span></span></div></div></div>
+    </div>
+    <div class="panel"><div class="row" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><h3 style="margin:0">Compras recientes</h3><div class="chips"><span class="chip on">Todas</span><span class="chip">Materiales</span><span class="chip">Subcontratos</span><span class="chip">Por pagar</span><span class="chip">Local ▾</span></div></div>
       <table><thead><tr><th>Fecha</th><th>Proveedor</th><th>Concepto</th><th>Local</th><th class="n">Comprometido</th><th class="n">Recibido</th><th class="n">Pagado</th><th class="n">Por pagar</th><th>Estado</th></tr></thead>
       <tbody>
         <tr class="cap"><td colspan="9">Materiales</td></tr>
