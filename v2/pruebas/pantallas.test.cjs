@@ -6,14 +6,14 @@ const raiz = path.join(__dirname, '..');
 
 const FALSO = `
 window.__llamadas = [];
-window.__db = { empresas: [], proyectos: [], locales: [], cajas: [], proveedores: [], materiales: [], cambios: [], compra_lineas: [],
+window.__db = { empresas: [], proyectos: [], locales: [], cajas: [], proveedores: [], materiales: [], cambios: [], compra_lineas: [], conceptos_obra: [{ id: 'k1', proyecto_id: '*', nombre: 'Concreto', etapa: 'obra_negra', orden: 3 }], v_costo_etapa: [], v_costo_concepto: [],
   v_proyecto_finanzas: [], v_cajas_saldo: [], v_existencias: [], v_costo_local: [], v_compras_resumen: [] };
 window.__sesion = window.__sesionInicial;
 function consulta(tabla) {
   let filas = () => (window.__db[tabla] || []).slice(), filtros = [], unico = false, ins = null;
   const api = {
     select() { return api; }, order() { return api; }, limit() { return api; },
-    eq(c, v) { filtros.push((r) => r[c] === v); return api; }, in(c, v) { filtros.push((r) => v.includes(r[c])); return api; }, is(c, v) { filtros.push((r) => r[c] == v); return api; },
+    eq(c, v) { filtros.push((r) => r[c] === v || r[c] === '*'); return api; }, in(c, v) { filtros.push((r) => v.includes(r[c])); return api; }, is(c, v) { filtros.push((r) => r[c] == v); return api; },
     maybeSingle() { unico = true; return api; },
     insert(x) { ins = Array.isArray(x) ? x : [x]; return api; },
     then(ok, mal) {

@@ -53,6 +53,7 @@ function ic(id) { const s = document.createElementNS(SVGNS, 'svg'); s.setAttribu
 
 // ───────── Estado ─────────
 const est = { empresa: null, proyecto: null, proyectos: [], locales: [], cajas: [], vista: 'inicio' };
+const ETAPAS = { obra_negra: 'Obra negra', obra_gris: 'Obra gris', obra_blanca: 'Obra blanca', terminado: 'Terminado', otros: 'Otros', sin_etapa: 'Sin concepto' };
 const nombreLocal = (id) => (est.locales.find((l) => l.id === id) || {}).nombre || 'General';
 
 async function cargarContexto() {
@@ -66,6 +67,9 @@ async function cargarContexto() {
     q(sb.from('locales').select('id,nombre,tipo').eq('proyecto_id', est.proyecto.id).is('archivado_en', null).order('nombre')),
     q(sb.from('cajas').select('id,nombre,tipo').eq('empresa_id', est.empresa.id).is('archivado_en', null).order('creado_en')),
   ]);
+  const leerConceptos = () => q(sb.from('conceptos_obra').select('id,nombre,etapa,orden').eq('proyecto_id', est.proyecto.id).is('archivado_en', null).order('orden'));
+  est.conceptos = await leerConceptos();
+  if (!est.conceptos.length) { await q(sb.rpc('sembrar_conceptos', { p_proyecto: est.proyecto.id })); est.conceptos = await leerConceptos(); }
   return true;
 }
 
@@ -144,12 +148,14 @@ function pantallaArranque() {
 // ───────── Inicio ─────────
 async function pantallaInicio() {
   const pid = est.proyecto.id;
-  const [fin, cajas, cambios, compras, provs] = await Promise.all([
+  const [fin, cajas, cambios, compras, provs, etapas, conceptos] = await Promise.all([
     q(sb.from('v_proyecto_finanzas').select('*').eq('proyecto_id', pid).maybeSingle()),
     q(sb.from('v_cajas_saldo').select('*').eq('empresa_id', est.empresa.id)),
     q(sb.from('cambios').select('id,descripcion,importe,estado').eq('proyecto_id', pid).is('archivado_en', null).order('creado_en', { ascending: false }).limit(6)),
     q(sb.from('v_compras_resumen').select('*').eq('proyecto_id', pid).order('fecha', { ascending: false }).limit(8)),
     q(sb.from('proveedores').select('id,nombre').eq('empresa_id', est.empresa.id)),
+    q(sb.from('v_costo_etapa').select('*').eq('proyecto_id', pid)),
+    q(sb.from('v_costo_concepto').select('*').eq('proyecto_id', pid)),
   ]);
   const lineas = compras.length ? await q(sb.from('compra_lineas').select('compra_id,descripcion,local_id').in('compra_id', compras.map((c) => c.compra_id))) : [];
   const f = fin || {}, prov = Object.fromEntries(provs.map((p) => [p.id, p.nombre]));
@@ -172,12 +178,19 @@ async function pantallaInicio() {
   // Costo por metro cuadrado de construcción.
   const m2 = n(est.proyecto.m2_construccion);
   const porM2 = (v) => m2 > 0 ? dinero(n(v) / m2, 'b') : h('span', { class: 'mu' }, '—');
+  const porEtapa = Object.keys(ETAPAS).map((k) => etapas.find((e) => e.etapa === k)).filter((e) => e && (n(e.costo) || n(e.presupuesto)));
   const grafica = h('div', { class: 'c' }, h('h3', {}, 'Costo por m² de construcción'),
-    m2 > 0 ? [h('div', { class: 'mov' }, h('span', {}, 'Construcción'), h('b', {}, cant(m2) + ' m²')),
-      h('div', { class: 'mov' }, h('span', {}, 'Pagado por m²'), porM2(f.pagado)),
-      h('div', { class: 'mov' }, h('span', {}, 'Comprometido por m²'), porM2(f.comprometido)),
-      h('div', { class: 'mov' }, h('span', {}, 'Presupuesto por m²'), porM2(vigente))]
-      : h('div', { class: 'al am', onclick: () => ir('proyectos') }, ic('alerta'), 'Captura los m² de construcción en Proyectos para ver el costo por m²'));
+    m2 > 0 ? h('div', { class: 'mov' }, h('span', {}, 'Construcción'), h('b', {}, cant(m2) + ' m²'))
+      : h('div', { class: 'al am', onclick: () => ir('proyectos') }, ic('alerta'), 'Captura los m² de construcción en Proyectos'),
+    h('div', { class: 'mov' }, h('b', {}, 'Total gastado (comprometido)'), h('span', {}, dinero(f.comprometido, 'b'), m2 > 0 ? h('div', { class: 'mu' }, fmt(n(f.comprometido) / m2) + ' / m²') : null)),
+    porEtapa.map((e) => h('div', { class: 'mov' }, h('span', {}, ETAPAS[e.etapa]),
+      h('span', { style: 'text-align:right' }, dinero(e.costo), m2 > 0 ? h('div', { class: 'mu' }, fmt(e.costo_m2) + ' / m²') : null))),
+    m2 > 0 ? h('div', { class: 'mov' }, h('span', { class: 'mu' }, 'Pagado por m²'), porM2(f.pagado)) : null);
+  const conCosto = conceptos.filter((c) => n(c.costo) || n(c.presupuesto)).sort((a2, b2) => a2.orden - b2.orden);
+  const tablaConceptos = conCosto.length ? h('div', { class: 'c', style: 'overflow-x:auto' }, h('h3', {}, 'Costo por concepto'), h('table', {},
+    h('thead', {}, h('tr', {}, h('th', {}, 'Concepto'), h('th', {}, 'Etapa'), h('th', { class: 'n' }, 'Costo'), h('th', { class: 'n' }, 'Por m²'), h('th', { class: 'n solo-pc' }, 'Presupuesto'))),
+    h('tbody', {}, conCosto.map((c) => h('tr', {}, h('td', {}, c.concepto), h('td', { class: 'mu' }, ETAPAS[c.etapa] || ''),
+      h('td', { class: 'n' }, dinero(c.costo)), h('td', { class: 'n' }, c.costo_m2 != null ? dinero(c.costo_m2) : '—'), h('td', { class: 'n solo-pc' }, dinero(c.presupuesto))))))) : null;
 
   const estadoCompra = (c) => n(c.anticipo_sin_recibir) > 0 ? ['Anticipo', 't3'] : n(c.por_pagar) <= 0 ? ['Pagada', 't1'] : n(c.pagado) !== 0 ? ['Pago parcial', 't2'] : ['Por pagar', 't4'];
   const suma = (k) => compras.reduce((s, c) => s + n(c[k]), 0);
@@ -206,7 +219,7 @@ async function pantallaInicio() {
     h('div', { class: 'sec' }, 'Requiere tu atención'),
     alertas.length ? alertas.map(([cl, t, d, v]) => h('div', { class: 'al ' + cl, onclick: () => ir(v) }, ic('alerta'), t, h('span', { class: 'd' }, d)))
       : h('div', { class: 'al ok' }, ic('ok'), 'Todo en orden'),
-    h('div', { class: 'dos' }, grafica,
+    h('div', { class: 'dos' }, grafica, tablaConceptos,
       cambios.length ? h('div', { class: 'c' }, h('h3', {}, 'Cambios a presupuesto'),
         cambios.map((c) => h('div', { class: 'mov' }, h('span', {}, c.descripcion), h('span', {}, dinero(c.importe), ' ',
           h('span', { class: 'tag ' + ({ aprobado: 't1', pendiente: 't2', rechazado: 't3' })[c.estado] }, c.estado)))),
@@ -257,6 +270,10 @@ async function pantallaCompra() {
         h('div', { class: 'grid2' }, campo('Precio unitario (negativo = descuento)', l, 'precio_unitario', { type: 'number', step: 'any', inputmode: 'decimal' }),
           !est.locales.length ? h('span') : h('label', {}, 'Local', h('select', { onchange: (e) => { l.local_id = e.target.value; guardar(); } },
             h('option', { value: '' }, 'General del proyecto'), est.locales.map((x) => h('option', { value: x.id, selected: x.id === l.local_id }, x.nombre))))),
+        h('label', {}, 'Concepto (para saber cuánto salió cada cosa)', h('select', { onchange: (e) => { l.concepto_id = e.target.value; guardar(); } },
+          h('option', { value: '' }, 'Sin concepto'),
+          Object.entries(ETAPAS).filter(([k]) => est.conceptos.some((c) => c.etapa === k)).map(([k, t]) => h('optgroup', { label: t },
+            est.conceptos.filter((c) => c.etapa === k).map((c) => h('option', { value: c.id, selected: c.id === l.concepto_id }, c.nombre)))))),
         h('label', { style: 'display:flex;gap:8px;align-items:center;color:var(--texto)' },
           h('input', { type: 'checkbox', style: 'width:auto', checked: l.es_material, onchange: (e) => { l.es_material = e.target.checked; guardar(); } }),
           'Es material (entra a inventario)'))),
@@ -304,7 +321,7 @@ async function pantallaCompra() {
         pago_metodo: f.pago_metodo, caja_id: f.pago !== 'no' ? f.caja_id : null,
         comprobante_tipo: f.comprobante_tipo || null, comprobante_total: f.comprobante_tipo ? t : null,
         lineas: f.lineas.map((l) => ({ descripcion: l.descripcion.trim(), cantidad: n(l.cantidad), unidad: l.unidad.trim() || null,
-          precio_unitario: Number(l.precio_unitario), es_material: l.es_material, local_id: l.local_id || null })),
+          precio_unitario: Number(l.precio_unitario), es_material: l.es_material, local_id: l.local_id || null, concepto_id: l.concepto_id || null })),
       } }));
       guardado.quitar('borrador_compra'); avisar('Compra guardada'); ir('inicio');
     } catch (e) { msg.textContent = mensaje(e); ev.target.disabled = false; }
@@ -445,6 +462,18 @@ async function pantallaProyectos() {
           if (p.id === est.proyecto.id) guardado.quitar('proyecto');
         }) }, 'Archivar proyecto') : null);
     }),
+    (() => {
+      const cn = h('input', { placeholder: 'Nuevo concepto, ej. Impermeabilizante' });
+      const ce = h('select', {}, Object.entries(ETAPAS).filter(([k]) => k !== 'sin_etapa').map(([k, t]) => h('option', { value: k }, t)));
+      return h('div', { class: 'c', style: 'display:grid;gap:8px' }, h('h3', {}, 'Conceptos de ' + est.proyecto.nombre),
+        Object.entries(ETAPAS).filter(([k]) => est.conceptos.some((c) => c.etapa === k)).map(([k, t]) =>
+          h('div', { class: 'mov' }, h('b', {}, t), h('span', { class: 'mu', style: 'text-align:right' }, est.conceptos.filter((c) => c.etapa === k).map((c) => c.nombre).join(' · ')))),
+        h('div', { class: 'grid2' }, cn, ce),
+        h('button', { class: 'btn o2 chico', onclick: hacer(async () => {
+          if (!cn.value.trim()) throw new Error('Escribe el concepto.');
+          await q(sb.from('conceptos_obra').insert({ empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, nombre: cn.value.trim(), etapa: ce.value, orden: 50 }));
+        }) }, '+ Agregar concepto'));
+    })(),
     h('div', { class: 'c', style: 'display:grid;gap:10px' }, h('h3', {}, 'Nuevo proyecto u obra'), nombre, ubic, m2n,
       h('button', { class: 'btn', onclick: hacer(async () => {
         if (!nombre.value.trim()) throw new Error('Escribe el nombre del proyecto.');
