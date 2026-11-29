@@ -131,7 +131,7 @@ window.CONFIG = {
   minutosBloqueoInactividad: 15,   // 15 min sin usar la app (abierta o cerrada): pide huella o PIN
 };
 </script>
-<script data-version="1.6.3-20261129030000">// id: core.vigia · tipo: proceso_base · módulo: core · deps: core.configuracion
+<script data-version="1.6.4-20261129040000">// id: core.vigia · tipo: proceso_base · módulo: core · deps: core.configuracion
 // Si la app no arranca: muestra qué pasó con botón "Reparar" (borra caché y recarga) y avisa el error al servidor
 // (tabla errores_app) para poder arreglarlo sin pedirle nada al dueño. Se repara sola 1 vez por versión.
 (function (raiz) {
@@ -989,14 +989,46 @@ window.crearClienteSupabase = function (cfg) {
   raiz.PANTALLAS.conceptos = async (ctx) => {
     const [cs, rep] = await Promise.all([ctx.conceptos(), ctx.datos.listar('reporte_conceptos', { obra_id: ctx.obra.id })]);
     const av = Object.fromEntries(rep.map((r) => [r.concepto_id, num(r.pct_avance)]));
+    // Cada Excel subido es un grupo (archivo). Se guarda en este dispositivo.
+    const keyArch = 'archivosConceptos:' + ctx.obra.id;
+    const leerArch = () => { try { return JSON.parse(localStorage.getItem(keyArch) || '[]'); } catch (e) { return []; } };
+    const guardarArch = (arr) => { try { localStorage.setItem(keyArch, JSON.stringify(arr)); } catch (e) { /* sin almacenamiento */ } };
+    let filtroTxt = '', modoEditar = false; const sel = new Set();
+    const toolbar = h('div', { style: 'display:grid;gap:8px' });
     const lista = h('div', { style: 'display:grid;gap:10px' });
-    function pintar(filtro) {
-      const f = (filtro || '').toLowerCase(), grupos = {};
-      cs.filter((c) => !f || nombreConcepto(c).toLowerCase().includes(f) || (c.capitulo || '').toLowerCase().includes(f))
-        .forEach((c) => { (grupos[c.capitulo || 'Sin capítulo'] ||= []).push(c); });
-      lista.replaceChildren(...Object.entries(grupos).flatMap(([cap, xs]) => [h('div', { class: 'cap' }, cap), ...xs.map((c) =>
-        h('div', { class: 'c toca', role: 'button', tabindex: '0', title: 'Editar o borrar', onclick: () => editar(c) }, h('div', { class: 'row' }, h('span', { class: 'lbl' }, nombreConcepto(c)), h('span', { class: 'b' }, dinero(c.importe))),
-          h('div', { class: 'mu' }, `${num(c.cantidad).toLocaleString('es-MX')} ${c.unidad || ''} × ${dinero(c.precio_unitario)} · avance ${Math.round(av[c.id] || 0)}%`), barra(av[c.id] || 0, 'g')))]));
+    async function borrarIds(ids, etiqueta) {
+      if (!ids.length || !confirm(`¿Borrar ${ids.length} concepto(s)${etiqueta}? Los gastos no se borran. No se puede deshacer.`)) return;
+      const hechos = new Set();
+      try { for (const id of ids) { await ctx.datos.borrar('conceptos', id); hechos.add(id); } ctx.aviso(hechos.size + ' concepto(s) borrados'); }
+      catch (e) { ctx.aviso('Se borraron ' + hechos.size + '. Error: ' + e.message); }
+      finally {
+        guardarArch(leerArch().map((g) => ({ ...g, ids: g.ids.filter((id) => !hechos.has(id)) })).filter((g) => g.ids.length));
+        sel.clear(); ctx.olvidar(); ctx.recargar();
+      }
+    }
+    function pintar() {
+      const f = (filtroTxt || '').toLowerCase();
+      const coincide = (c) => !f || nombreConcepto(c).toLowerCase().includes(f) || (c.capitulo || '').toLowerCase().includes(f);
+      const arch = leerArch(), enArch = new Set(arch.flatMap((g) => g.ids));
+      const grupos = arch.map((g) => ({ nombre: g.nombre, ids: g.ids, xs: cs.filter((c) => g.ids.includes(c.id) && coincide(c)) }));
+      const sueltosTodos = cs.filter((c) => !enArch.has(c.id));
+      grupos.push({ nombre: 'Anteriores (sin archivo)', ids: sueltosTodos.map((c) => c.id), xs: sueltosTodos.filter(coincide) });
+      toolbar.replaceChildren(
+        h('button', { class: 'btn o2', type: 'button', onclick: () => { modoEditar = !modoEditar; sel.clear(); pintar(); } }, modoEditar ? 'Terminar edición' : 'Editar'),
+        modoEditar && sel.size ? h('button', { class: 'btn o2 rojo', type: 'button', onclick: () => borrarIds([...sel], ' seleccionados') }, `Borrar seleccionados (${sel.size})`) : null);
+      lista.replaceChildren(...grupos.filter((g) => g.xs.length).flatMap((g) => {
+        const total = g.xs.reduce((t, c) => t + num(c.importe), 0);
+        return [h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:8px;background:#5b6472;color:#fff;border-radius:8px;padding:8px 12px;font-weight:700' },
+          h('span', {}, `${g.nombre} · ${g.xs.length} conceptos`),
+          modoEditar ? h('button', { class: 'btn lig', type: 'button', style: 'width:auto;padding:4px 10px', onclick: () => borrarIds(g.ids, ` de "${g.nombre}"`) }, 'Borrar archivo') : null),
+          ...g.xs.map((c) => modoEditar
+            ? h('div', { class: 'c toca', role: 'button', tabindex: '0', onclick: () => { sel.has(c.id) ? sel.delete(c.id) : sel.add(c.id); pintar(); } },
+                h('div', { class: 'row' }, h('span', { class: 'lbl' }, (sel.has(c.id) ? '☑ ' : '☐ ') + nombreConcepto(c)), h('span', { class: 'b' }, dinero(c.importe))),
+                h('div', { class: 'mu' }, `${num(c.cantidad).toLocaleString('es-MX')} ${c.unidad || ''} × ${dinero(c.precio_unitario)}`))
+            : h('div', { class: 'c toca', role: 'button', tabindex: '0', title: 'Editar o borrar', onclick: () => editar(c) }, h('div', { class: 'row' }, h('span', { class: 'lbl' }, nombreConcepto(c)), h('span', { class: 'b' }, dinero(c.importe))),
+                h('div', { class: 'mu' }, `${num(c.cantidad).toLocaleString('es-MX')} ${c.unidad || ''} × ${dinero(c.precio_unitario)} · avance ${Math.round(av[c.id] || 0)}%`), barra(av[c.id] || 0, 'g'))),
+          h('div', { style: 'display:flex;justify-content:space-between;background:#fde047;color:#111;border-radius:8px;padding:8px 12px;font-weight:700' }, h('span', {}, 'Total del archivo'), h('span', {}, dinero(total)))];
+      }));
       if (!cs.length) lista.replaceChildren(h('p', { class: 'vacio' }, 'Sin conceptos. Agrega el primero abajo.'));
     }
     pintar();
@@ -1027,20 +1059,11 @@ window.crearClienteSupabase = function (cfg) {
       for (const k of ['capitulo', 'clave', 'concepto', 'unidad', 'cantidad', 'precio_unitario']) form.elements[k].value = c[k] == null ? '' : c[k];
       form.scrollIntoView({ behavior: 'smooth', block: 'center' }); form.elements.concepto.focus();
     }
-    // Deshacer la última carga desde Excel: quita solo esos conceptos (no toca gastos).
-    const ucKey = 'ultimaCargaConceptos:' + ctx.obra.id;
-    let uc = null; try { uc = JSON.parse(localStorage.getItem(ucKey) || 'null'); } catch (e) { uc = null; }
-    const deshacer = uc && uc.ids && uc.ids.length ? h('button', { class: 'btn o2 rojo', onclick: async () => {
-      if (!confirm(`¿Quitar los ${uc.ids.length} conceptos de la última carga? Los gastos no se tocan.`)) return;
-      let n = 0;
-      try { while (uc.ids.length) { await ctx.datos.borrar('conceptos', uc.ids[0]); uc.ids.shift(); n++; } localStorage.removeItem(ucKey); ctx.olvidar(); ctx.aviso(n + ' conceptos quitados'); ctx.recargar(); }
-      catch (e) { try { localStorage.setItem(ucKey, JSON.stringify(uc)); } catch (x) { /* ignorar */ } ctx.olvidar(); ctx.aviso('Se quitaron ' + n + '. Error: ' + e.message); ctx.recargar(); }
-    } }, `Deshacer última carga (${uc.ids.length} conceptos)`) : null;
     const total = cs.reduce((s, c) => s + num(c.importe), 0);
     return { titulo: 'Conceptos', sub: `${ctx.obra.nombre} · ${cs.length} conceptos · ${dinero(total)}`, contenido: [
-      h('input', { type: 'search', placeholder: 'Buscar concepto', 'aria-label': 'Buscar concepto', oninput: (e) => pintar(e.target.value) }), lista,
+      h('input', { type: 'search', placeholder: 'Buscar concepto', 'aria-label': 'Buscar concepto', oninput: (e) => { filtroTxt = e.target.value; pintar(); } }), toolbar, lista,
       h('button', { class: 'btn o2', onclick: () => { if (editando) { editando = null; form.reset(); titulo.textContent = 'Nuevo concepto'; borrar.hidden = true; form.hidden = false; } else form.hidden = !form.hidden; } }, '+ Agregar concepto'), form,
-      deshacer, h('button', { class: 'btn o2', onclick: () => ctx.ir('conceptos_importar') }, 'Cargar desde Excel')] };
+      h('button', { class: 'btn o2', onclick: () => ctx.ir('conceptos_importar') }, 'Cargar desde Excel')] };
   };
 
   // Cargar presupuesto desde Excel/CSV: adivina las columnas (se pueden corregir), vista previa, total, sin duplicados.
@@ -1076,7 +1099,7 @@ window.crearClienteSupabase = function (cfg) {
           h('td', { class: 'num' }, f.importe == null ? '—' : dinero(f.importe)), h('td', {}, estado(f)))))));
       const guardar = h('button', { class: 'btn', disabled: !r.validas.length || det.mapa.concepto === undefined, onclick: async () => {
         guardar.disabled = true; let n = 0;
-        try { const ids = []; for (const f of r.validas) { const x = await ctx.datos.crear('conceptos', f.concepto); if (x && x.id) ids.push(x.id); n++; } try { localStorage.setItem('ultimaCargaConceptos:' + ctx.obra.id, JSON.stringify({ ids, cuando: new Date().toISOString() })); } catch (e) { /* sin almacenamiento: no se puede deshacer */ } ctx.olvidar(); ctx.aviso(n + ' conceptos guardados'); ctx.ir('conceptos'); }
+        try { const ids = []; for (const f of r.validas) { const x = await ctx.datos.crear('conceptos', f.concepto); if (x && x.id) ids.push(x.id); n++; } try { const k = 'archivosConceptos:' + ctx.obra.id, arr = JSON.parse(localStorage.getItem(k) || '[]'); arr.push({ nombre: nombre || 'Archivo', cuando: new Date().toISOString(), ids }); localStorage.setItem(k, JSON.stringify(arr)); } catch (e) { /* sin almacenamiento */ } ctx.olvidar(); ctx.aviso(n + ' conceptos guardados'); ctx.ir('conceptos'); }
         catch (e) { ctx.olvidar(); msg.textContent = `Se guardaron ${n} de ${r.validas.length}. Error: ${e.message}. Vuelve a cargar el archivo: los ya guardados no se repiten.`; guardar.disabled = false; }
       } }, `Guardar ${r.validas.length} conceptos · ${dinero(r.total)}`);
       caja.replaceChildren(columnas,
@@ -2274,7 +2297,7 @@ window.crearClienteSupabase = function (cfg) {
   };
 })(window);
 </script>
-</head><body data-version="1.6.3-20261129030000">
+</head><body data-version="1.6.4-20261129040000">
 <!-- id: acceso.pantalla · tipo: pantalla · módulo: acceso · deps: acceso.reglas, core.app -->
 <div id="portada"><img src="iconos/portada.jpg" alt="IVSa Proyecto &amp; Construcción"></div>
 <section id="acceso">
