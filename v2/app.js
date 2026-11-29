@@ -253,7 +253,7 @@ async function pantallaInicio() {
 // Módulos de Inicio: 4 rectángulos que se despliegan. Sin pantalla todavía = "pronto".
 const MODULOS = [
   ['Control', [['Presupuesto vs. gasto real', 'generadores'], ['Materiales y compras', 'materiales'], ['Mano de obra y estimaciones', 'pagos']]],
-  ['Planeación', [['Cronograma de obra', 'avance'], ['Asignación de tareas', null], ['Bitácora e incidencias', null], ['Evidencia fotográfica', null]]],
+  ['Planeación', [['Cronograma de obra', 'avance'], ['Asignación de tareas', null], ['Bitácora e incidencias', null], ['Evidencia fotográfica', 'avance']]],
   ['Documentación', [['Control de versiones', null], ['Anotaciones y visor', null], ['RFIs y cambios', null]]],
   ['Comunicación', [['Reportes automáticos', null], ['Canal con cliente', null], ['Sin conexión y permisos', null]]],
 ];
@@ -435,6 +435,27 @@ async function pantallaBitacora() {
       : h('div', { class: 'c mu' }, 'Todavía no hay movimientos.'));
 }
 
+// ───────── Fotos: se reducen en el celular y se suben a Storage (bucket privado "fotos") ─────────
+async function reducirImagen(archivo, max = 1600) {
+  const img = await createImageBitmap(archivo).catch(() => null);
+  if (!img) return archivo;
+  const k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas');
+  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return new Promise((ok) => c.toBlob((b) => ok(b || archivo), 'image/jpeg', 0.8));
+}
+async function subirFoto(archivo, tipo, conceptoId, nota) {
+  const id = uuid(), ruta = `${est.empresa.id}/${est.proyecto.id}/${id}.jpg`;
+  const { error } = await sb.storage.from('fotos').upload(ruta, await reducirImagen(archivo), { contentType: 'image/jpeg', upsert: false });
+  if (error) throw error;
+  await q(sb.from('fotos_obra').insert({ id, empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, tipo, concepto_id: conceptoId || null, ruta, nota: nota || null, fecha: hoy() }));
+}
+async function conUrls(filas) {
+  if (!filas.length) return [];
+  const { data } = await sb.storage.from('fotos').createSignedUrls(filas.map((f) => f.ruta), 3600);
+  return filas.map((f, i) => ({ ...f, url: data && data[i] && data[i].signedUrl }));
+}
+
 // ───────── Avance de obra: calendario (plan vs real por concepto) ─────────
 const fechaCorta = (d) => d ? String(d).slice(5).split('-').reverse().join('/') : '—';
 async function pantallaAvance() {
@@ -444,6 +465,8 @@ async function pantallaAvance() {
     q(sb.from('v_avance_proyecto').select('*').eq('proyecto_id', pid).maybeSingle()),
     q(sb.from('avances_obra').select('id,concepto_id,fecha,avance,hecho,cancelado_en').eq('proyecto_id', pid).order('fecha', { ascending: false }).limit(15)),
   ]);
+  const fotos = await conUrls((await q(sb.from('fotos_obra').select('id,ruta,nota,fecha,concepto_id,cancelado_en').eq('proyecto_id', pid).eq('tipo', 'avance')
+    .order('creado_en', { ascending: false }).limit(12)).catch(() => [])).filter((f) => !f.cancelado_en)).catch(() => []);
   const t = total || {}, msg = h('p', { class: 'error' });
   const nombre = Object.fromEntries(conceptos.map((c) => [c.concepto_id, c.nombre]));
   const hacer = (fn) => async (ev) => {
@@ -476,7 +499,16 @@ async function pantallaAvance() {
         }) }, 'Guardar fechas')));
   };
   const vivos = registros.filter((r) => !r.cancelado_en);
+  const foto = h('input', { type: 'file', accept: 'image/*', capture: 'environment' }), fotoNota = h('input', { placeholder: 'Nota de la foto (opcional)' });
+  const fotoCon = h('select', {}, h('option', { value: '' }, 'Concepto (opcional)'), conceptos.map((c) => h('option', { value: c.concepto_id }, c.nombre)));
   pintar('Avance de obra', est.proyecto.nombre,
+    h('div', { class: 'c', style: 'display:grid;gap:10px' }, h('div', { class: 'b' }, 'Foto de avance'), foto, fotoCon, fotoNota,
+      h('button', { class: 'btn o2', onclick: hacer(async () => {
+        if (!foto.files[0]) throw new Error('Toma o elige una foto.');
+        await subirFoto(foto.files[0], 'avance', fotoCon.value, fotoNota.value.trim());
+      }) }, 'Subir foto'),
+      fotos.length ? h('div', { class: 'fotos' }, fotos.map((f) => h('figure', {}, f.url ? h('img', { src: f.url, alt: f.nota || 'Foto de avance', loading: 'lazy' }) : null,
+        h('figcaption', {}, fechaCorta(f.fecha) + (f.nota ? ' · ' + f.nota : ''))))) : null),
     h('div', { class: 'kpis' }, kpiTxt('Avance real', real + '%'), kpiTxt('Plan a hoy', plan == null ? '—' : plan + '%'),
       kpiTxt('Desvío', desvio == null ? '—' : (desvio > 0 ? '+' : '') + desvio + '%', desvio != null && desvio < 0 ? 'rojo' : '')),
     h('div', { class: 'c', style: 'display:grid;gap:10px' }, h('div', { class: 'b' }, 'Registrar avance de hoy'),
@@ -491,7 +523,7 @@ async function pantallaAvance() {
     h('div', { class: 'c' }, h('h3', {}, 'Registros recientes'),
       vivos.length ? vivos.map((r) => h('div', { class: 'mov' }, h('span', {}, nombre[r.concepto_id] || '—', h('div', { class: 'mu' }, fechaCorta(r.fecha) + (r.hecho ? ' · ' + r.hecho : ''))), h('b', {}, n(r.avance) + '%')))
         : h('p', { class: 'mu' }, 'Todavía no hay registros.')),
-    h('p', { class: 'mu' }, 'Fotos de avance: pronto.'));
+    null);
 }
 
 // ───────── Generadores y presupuesto (con precios unitarios) ─────────

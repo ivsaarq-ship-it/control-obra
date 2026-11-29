@@ -1,5 +1,5 @@
 // Permite instalar la app y abrirla aunque la señal falle (muestra la última versión guardada).
-const CACHE = 'co2-v6', BASE = ['./', 'index.html', 'app.js', 'voz.js', 'manifest.json'];
+const CACHE = 'co2-v7', BASE = ['./', 'index.html', 'app.js', 'voz.js', 'manifest.json'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(BASE))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k))))); self.clients.claim(); });
 self.addEventListener('fetch', (e) => {

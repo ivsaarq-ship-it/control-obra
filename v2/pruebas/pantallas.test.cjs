@@ -9,7 +9,7 @@ window.__llamadas = [];
 window.__db = { empresas: [], proyectos: [], locales: [], cajas: [], proveedores: [], materiales: [], cambios: [], compra_lineas: [], conceptos_obra: [{ id: 'k1', proyecto_id: '*', nombre: 'Concreto', etapa: 'obra_negra', orden: 3 }], v_costo_etapa: [], v_costo_concepto: [],
   v_proyecto_finanzas: [], v_cajas_saldo: [], v_existencias: [], v_costo_local: [], v_compras_resumen: [],
   v_contratos_saldo: [], contratos_mano_obra: [], pagos_mano_obra: [], trabajadores: [], prestamos: [],
-  v_avance_concepto: [], v_avance_proyecto: [], avances_obra: [], presupuestos: [], partidas: [], v_partidas_detalle: [], generadores: [], insumos_apu: [], pagos: [], v_prestamos_saldo: [] };
+  v_avance_concepto: [], v_avance_proyecto: [], avances_obra: [], presupuestos: [], partidas: [], v_partidas_detalle: [], generadores: [], insumos_apu: [], pagos: [], v_prestamos_saldo: [], fotos_obra: [] };
 window.__sesion = window.__sesionInicial;
 function consulta(tabla) {
   let filas = () => (window.__db[tabla] || []).slice(), filtros = [], unico = false, ins = null, upd = null;
@@ -35,6 +35,9 @@ window.supabase = { createClient: () => ({
   auth: { getSession: async () => ({ data: { session: window.__sesion } }), onAuthStateChange() {},
           signInWithOtp: async () => ({ error: null }) },
   from: consulta,
+  storage: { from: () => ({
+    upload: async (ruta) => { window.__llamadas.push(['upload', ruta]); return { data: { path: ruta }, error: null }; },
+    createSignedUrls: async (rutas) => ({ data: rutas.map(() => ({ signedUrl: 'data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACwAAAAAAQABAAACAkQBADs=' })), error: null }) }) },
   rpc: async (fn, args) => { window.__llamadas.push(['rpc', fn, args]); return { data: 'x', error: null }; },
 }) };`;
 
@@ -224,7 +227,14 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   await p.waitForSelector('text=Registrar avance de hoy');
   ok(await p.isVisible('text=Terminado 09/11') && await p.isVisible('.tag.t3:has-text("Atrasado")'), 'avance: cimentación terminada y concreto atrasado (20% vs 60%)');
   ok((await p.textContent('.kpis')).includes('-20%'), 'avance: desvío del proyecto −20% (60 real vs 80 plan)');
-  await p.selectOption('.c select', 'ac2');
+  await p.setInputFiles('input[type=file]', { name: 'obra.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64') });
+  await p.fill('input[placeholder="Nota de la foto (opcional)"]', 'colado de losa');
+  await p.click('button:has-text("Subir foto")');
+  await p.waitForTimeout(500);
+  const fo = await p.evaluate(() => ({ up: window.__llamadas.find((x) => x[0] === 'upload'), ins: window.__llamadas.find((x) => x[1] === 'fotos_obra'), emp: window.__db.empresas[0].id }));
+  ok(fo.up && fo.up[1].startsWith(fo.emp + '/') && fo.ins && fo.ins[2][0].tipo === 'avance' && fo.ins[2][0].nota === 'colado de losa' && fo.ins[2][0].ruta === fo.up[1],
+     'avance: foto se sube a la carpeta de la empresa y queda registrada con su nota');
+  await p.selectOption('.c select >> nth=1', 'ac2');
   await p.fill('input[placeholder="% acumulado (0 a 100)"]', '35');
   await p.fill('input[placeholder^="Qué se hizo"]', '2 m³');
   await p.click('button:has-text("Guardar avance")');
