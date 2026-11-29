@@ -331,7 +331,7 @@ create table if not exists compra_lineas (
   descripcion text not null check (trim(descripcion) <> ''),
   unidad text,
   cantidad numeric(16, 4) not null check (cantidad > 0),
-  precio_unitario numeric(16, 4) not null check (precio_unitario >= 0),
+  precio_unitario numeric(16, 4) not null, -- negativo = descuento o bonificación
   importe numeric(18, 2) generated always as (round(cantidad * precio_unitario, 2)) stored,
   local_id uuid,
   partida_id uuid,
@@ -395,7 +395,7 @@ create table if not exists pagos (
   proyecto_id uuid not null,
   compra_id uuid,
   fecha date not null default current_date,
-  monto numeric(18, 2) not null check (monto > 0),
+  monto numeric(18, 2) not null check (monto <> 0), -- negativo = reembolso (dinero que regresa)
   metodo text check (metodo in ('efectivo', 'transferencia', 'tarjeta', 'cheque', 'otro')),
   referencia text,
   notas text,
@@ -460,7 +460,8 @@ select c.id as compra_id, c.empresa_id, c.proyecto_id, c.proveedor_id, c.fecha, 
   round(coalesce(r.valor, 0) * f.factor, 2) as recibido,
   coalesce(d.facturado, 0) as facturado,
   coalesce(p.pagado, 0) as pagado,
-  round(case when c.estado = 'cancelada' then 0 else coalesce(l.importe, 0) end * f.factor, 2) - coalesce(p.pagado, 0) as por_pagar
+  round(case when c.estado = 'cancelada' then 0 else coalesce(l.importe, 0) end * f.factor, 2) - coalesce(p.pagado, 0) as por_pagar,
+  greatest(coalesce(p.pagado, 0) - round(coalesce(r.valor, 0) * f.factor, 2), 0) as anticipo_sin_recibir
 from compras c
 cross join lateral (select case when c.precios_incluyen_iva then 1::numeric else 1 + c.tasa_iva end as factor) f
 left join lateral (select sum(importe) as importe from compra_lineas

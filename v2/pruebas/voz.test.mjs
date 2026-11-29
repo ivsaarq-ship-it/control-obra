@@ -1,0 +1,16 @@
+import { leerDictado, numero } from '../voz.js';
+import assert from 'node:assert/strict';
+let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; console.log('OK ', m); };
+ok(numero('2 mil') === 2000 && numero('mil') === 1000 && numero('$1,250.50') === 1250.5, 'números: 2 mil, mil, $1,250.50');
+let b = leerDictado('Compré 10 bultos de cemento a 250 en Ferretería Centro, pagué mil en efectivo, ya llegó');
+ok(b.lineas.length === 1 && b.lineas[0].cantidad === 10 && b.lineas[0].unidad === 'bulto' && b.lineas[0].precio_unitario === 250 && b.lineas[0].descripcion === 'cemento', 'renglón: 10 bultos de cemento a 250');
+ok(b.proveedor_nombre === 'Ferretería Centro', 'proveedor con mayúsculas y acento');
+ok(b.pago === 'parte' && b.pago_monto === 1000 && b.pago_metodo === 'efectivo' && b.ya_llego === true, 'pagué mil en efectivo, ya llegó');
+b = leerDictado('3 cubetas de pintura por 2700 en Comex');
+ok(b.lineas[0].precio_unitario === 900, 'por 2700 entre 3 = 900 cada una');
+ok(b.pago === null && b.ya_llego === null && b.dudas.length === 2, 'sin decir pago ni entrega: no adivina, pregunta');
+b = leerDictado('5 tramos de tubo a 150 en Home Depot, lo debo, no ha llegado');
+ok(b.pago === 'no' && b.ya_llego === false, '"lo debo" = no pagado; "no ha llegado" = no llegó');
+b = leerDictado('hola');
+ok(b.lineas.length === 0 && b.dudas.length >= 3, 'texto sin datos: no inventa nada');
+console.log(n + ' pruebas de voz OK');
