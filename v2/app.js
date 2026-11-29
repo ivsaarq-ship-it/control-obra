@@ -973,7 +973,7 @@ async function pantallaCalendario() {
     opc(sb.from('tareas_obra').select('titulo,tipo,estado,terminada_en,archivado_en').eq('proyecto_id', pid)),
     opc(sb.from('planos_obra').select('nombre,version,ruta,fecha,cancelado_en').eq('proyecto_id', pid)),
   ]);
-  const programa = est.calVista === 'programa' ? await opc(sb.from('v_avance_concepto').select('*').eq('proyecto_id', pid).order('orden')) : [];
+  const programa = ['programa', 'dinamico'].includes(est.calVista) ? await opc(sb.from('v_avance_concepto').select('*').eq('proyecto_id', pid).order('orden')) : [];
   const quien = Object.fromEntries(personas.map((x) => [x.contrato_id, x.trabajador]));
   const pagosMO = personas.length ? await opc(sb.from('pagos_mano_obra').select('fecha,contrato_id,tipo,monto,cancelado_en').in('contrato_id', Object.keys(quien))) : [];
   const concepto = Object.fromEntries(est.conceptos.map((c) => [c.id, c.nombre])), prov = Object.fromEntries(provs.map((x) => [x.id, x.nombre]));
@@ -1037,6 +1037,38 @@ async function pantallaCalendario() {
               h('div', { class: 'gantt-barra' + (atr ? ' atrasada' : ''), style: `left:${a}%;width:${w}%` }, h('i', { style: `width:${r}%` })),
               hoyD >= d0 && hoyD <= d0 + total ? h('div', { class: 'gantt-hoy', style: `left:${pct(hoyD)}%` }) : null)); })));
     }
+  } else if (vista === 'dinamico') {
+    // Vista dinámica tipo cronograma semanal: etapas a la izquierda, semanas o meses arriba, barras de color con el nombre del concepto.
+    const cs = programa.filter((c) => c.inicio_plan && c.fin_plan), porMes = est.calEscala === 'mes';
+    titulo = 'Cronograma de obra';
+    if (!cs.length) cuerpo = h('p', { class: 'mu' }, 'Pon fechas de inicio y fin a los conceptos en Avance de obra para ver el cronograma.');
+    else {
+      const dia = (f) => new Date(f + 'T12:00:00').getTime() / 864e5;
+      const minF = cs.reduce((a, c) => (c.inicio_plan < a ? c.inicio_plan : a), cs[0].inicio_plan), maxF = cs.reduce((a, c) => (c.fin_plan > a ? c.fin_plan : a), cs[0].fin_plan);
+      let cols;
+      if (porMes) {
+        const a = new Date(minF + 'T12:00:00'), b = new Date(maxF + 'T12:00:00'); cols = [];
+        for (let d = new Date(a.getFullYear(), a.getMonth(), 1, 12); d <= b; d = new Date(d.getFullYear(), d.getMonth() + 1, 1, 12))
+          cols.push({ ini: dia(iso(d)), fin: dia(iso(new Date(d.getFullYear(), d.getMonth() + 1, 0, 12))) + 1, t1: MESES[d.getMonth()].slice(0, 3), t2: String(d.getFullYear()) });
+      } else {
+        const l = lunes(new Date(minF + 'T12:00:00')), n2 = Math.max(1, Math.ceil((dia(maxF) - dia(iso(l)) + 1) / 7));
+        cols = Array.from({ length: n2 }, (_, i) => { const d = new Date(l); d.setDate(l.getDate() + 7 * i); return { ini: dia(iso(d)), fin: dia(iso(d)) + 7, t1: `Semana ${i + 1}`, t2: `${d.getDate()}/${d.getMonth() + 1}` }; });
+      }
+      const d0 = cols[0].ini, dT = cols[cols.length - 1].fin - d0, pct = (d) => (100 * (d - d0)) / dT, hoyD = dia(hoy());
+      const etapas = Object.keys(ETAPAS).filter((e) => cs.some((c) => c.etapa === e));
+      cuerpo = h('div', { class: 'din-caja' }, h('div', { class: 'din', style: `min-width:${96 + cols.length * (porMes ? 70 : 76)}px` },
+        h('div', { class: 'din-fila din-cab' }, h('div', { class: 'din-etapa cab' }, 'Etapas'),
+          h('div', { class: 'din-cols', style: `grid-template-columns:repeat(${cols.length},1fr)` }, cols.map((c) => h('span', {}, h('b', {}, c.t1), h('br'), c.t2)))),
+        etapas.map((e) => { const xs = cs.filter((c) => c.etapa === e);
+          return h('div', { class: 'din-fila' }, h('div', { class: 'din-etapa et-' + e }, ETAPAS[e]),
+            h('div', { class: 'din-zona', style: `height:${xs.length * 30 + 10}px;background-size:${100 / cols.length}% 100%` },
+              xs.map((c, i) => { const a = pct(dia(c.inicio_plan)), w = Math.max(3, pct(dia(c.fin_plan) + 1) - a), r = n(c.avance_real);
+                return h('div', { class: 'din-barra et-' + e, style: `top:${6 + i * 30}px;left:${a}%;width:${w}%`, title: `${c.nombre} · ${r}%` },
+                  h('i', { style: `width:${r}%` }), h('span', {}, `${c.nombre} · ${r}%`)); }),
+              hoyD >= d0 && hoyD <= d0 + dT ? h('div', { class: 'gantt-hoy', style: `left:${pct(hoyD)}%` }) : null)); })),
+        h('div', { class: 'leyenda', style: 'flex-wrap:wrap' }, etapas.map((e) => h('span', {}, h('i', { class: 'et-' + e }), ETAPAS[e])),
+          h('span', {}, h('i', { style: 'background:var(--rojo);width:3px' }), 'Hoy')));
+    }
   } else { titulo = new Date(est.calDia + 'T12:00:00').toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); cuerpo = null; }
 
   // Detalle del día elegido: un desplegable por tipo.
@@ -1052,13 +1084,17 @@ async function pantallaCalendario() {
   const vistaBtn = (v, txt) => h('button', { class: vista === v ? 'on' : '', onclick: () => { est.calVista = v; if (v === 'dia') est.calFecha = est.calDia; pantallaCalendario(); } }, txt);
   pintar('Calendario de obra', est.proyecto.nombre,
     h('div', { class: 'pestanas' }, vistaBtn('dia', 'Día'), vistaBtn('semana', 'Semana'), vistaBtn('mes', 'Mes'), vistaBtn('anio', 'Año'), vistaBtn('programa', 'Programa')),
+    h('div', { style: 'display:flex;justify-content:flex-end;margin-top:-4px' }, h('button', { class: 'btn-discreto' + (vista === 'dinamico' ? ' on' : ''), onclick: () => { est.calVista = vista === 'dinamico' ? 'mes' : 'dinamico'; pantallaCalendario(); } }, vista === 'dinamico' ? '← Calendario' : '▦ Vista dinámica')),
     h('div', { class: 'c' },
+      vista === 'dinamico' ? h('div', { class: 'row', style: 'margin-bottom:8px' }, h('b', {}, titulo), h('div', { class: 'pestanas', style: 'flex:none' },
+        h('button', { class: est.calEscala === 'mes' ? '' : 'on', onclick: () => { est.calEscala = 'semana'; pantallaCalendario(); } }, 'Semanas'),
+        h('button', { class: est.calEscala === 'mes' ? 'on' : '', onclick: () => { est.calEscala = 'mes'; pantallaCalendario(); } }, 'Meses'))) :
       vista === 'programa' ? h('div', { class: 'b', style: 'margin-bottom:8px' }, titulo) : h('div', { class: 'row', style: 'margin-bottom:8px' }, h('button', { class: 'btn o2 chico', 'aria-label': 'Anterior', onclick: () => mover(-1) }, '‹'),
         h('b', { style: 'text-transform:capitalize' }, titulo), h('button', { class: 'btn o2 chico', 'aria-label': 'Siguiente', onclick: () => mover(1) }, '›')),
       cuerpo,
-      h('div', { class: 'leyenda', style: 'flex-wrap:wrap' }, Object.entries(TIPOS_EV).map(([t, txt]) => h('span', {}, h('i', { class: 'p-' + t, style: 'border-radius:50%' }), txt)))),
-    vista === 'programa' ? null : vista !== 'dia' ? h('div', { class: 'sec' }, new Date(est.calDia + 'T12:00:00').toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' })) : null,
-    vista === 'programa' ? null : delDia.length ? Object.keys(TIPOS_EV).map(bloque) : h('div', { class: 'c mu' }, 'Ese día no hay registros.'));
+      ['programa', 'dinamico'].includes(vista) ? null : h('div', { class: 'leyenda', style: 'flex-wrap:wrap' }, Object.entries(TIPOS_EV).map(([t, txt]) => h('span', {}, h('i', { class: 'p-' + t, style: 'border-radius:50%' }), txt)))),
+    ['programa', 'dinamico'].includes(vista) ? null : vista !== 'dia' ? h('div', { class: 'sec' }, new Date(est.calDia + 'T12:00:00').toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' })) : null,
+    ['programa', 'dinamico'].includes(vista) ? null : delDia.length ? Object.keys(TIPOS_EV).map(bloque) : h('div', { class: 'c mu' }, 'Ese día no hay registros.'));
 }
 
 // ───────── Permisos y licencias (trámites de gobierno) ─────────

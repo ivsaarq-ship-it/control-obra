@@ -338,12 +338,18 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
   await p.waitForSelector('.gantt-tabla');
   await cap(p, 'programa');
   ok(await p.locator('.gantt-barra').count() === 2 && await p.locator('.gantt-barra.atrasada').count() === 1, 'calendario: programa tipo Gantt con barras por concepto y atrasado en rojo');
+  await p.click('button:has-text("Vista dinámica")'); await p.waitForSelector('.din');
+  ok(await p.locator('.din-barra').count() === 2 && await p.isVisible('.din-etapa:has-text("Obra negra")') && await p.isVisible('text=Semana 1'), 'calendario: vista dinámica por etapas y semanas con barras de color');
+  await p.click('.pestanas button:has-text("Meses")');
+  ok(await p.isVisible('.din-cols >> text=nov'), 'calendario: vista dinámica por meses');
+  await cap(p, 'dinamico');
+  await p.click('button:has-text("← Calendario")'); await p.waitForSelector('.cal-mes');
 
   // 6f3. Proveedores por oficio en Inicio y permisos en Documentación.
   await p.click('nav >> text=Inicio'); await p.waitForSelector('#app >> text=Calendario de obra');
   await p.click('.proveedores > summary');
   ok(await p.isVisible('summary:has-text("Herrería")') && !(await p.isVisible('text=Costo por m² de construcción')), 'inicio: proveedores por oficio en lugar del costo por m²');
-  await p.click('summary:has-text("Herrería")'); await p.fill('.per[open] input[placeholder="Nombre del proveedor"]', 'Herrería López'); await p.click('.per[open] button:has-text("+ Agregar en Herrería")');
+  await p.click('.giros summary:has-text("Herrería")'); await p.fill('.giros .per[open] input[placeholder="Nombre del proveedor"]', 'Herrería López'); await p.click('.giros .per[open] button:has-text("+ Agregar en Herrería")');
   await p.waitForTimeout(300);
   ok(await p.evaluate(() => window.__llamadas.some((x) => x[0] === 'insert' && x[1] === 'proveedores' && x[2][0].giro === 'herreria' && x[2][0].nombre === 'Herrería López')), 'inicio: agregar proveedor queda en su oficio');
   await p.evaluate(() => { window.__db.tramites_obra.push({ id: 'tr1', proyecto_id: window.__db.proyectos[0].id, tipo: 'licencia', estado: 'aprobado', folio: 'LC-123',

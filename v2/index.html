@@ -108,6 +108,16 @@ table.raya th.c, table.raya td.c { text-align:center; padding:4px 2px; } table.r
 .marca.m1 { background:#e3f6ea; color:var(--verde); border-color:var(--verde); } .marca.m05 { background:#fff1dc; color:#a75b00; border-color:var(--nar); } .marca.m0 { background:#fde2e2; color:var(--rojo); border-color:var(--rojo); }
 .giros { display:grid; grid-template-columns:1fr 1fr; gap:8px; align-items:start; } .giros > .per[open] { grid-column:1 / -1; }
 .giros > .per > summary { padding:10px 12px; }
+.btn-discreto { border:0; background:none; color:var(--azul); font:600 13px system-ui; padding:4px 2px; cursor:pointer; text-decoration:underline; }
+.din-caja { overflow-x:auto; } .din { display:grid; gap:4px; font-size:11px; }
+.din-fila { display:grid; grid-template-columns:96px 1fr; gap:4px; align-items:stretch; }
+.din-cab .din-cols { display:grid; } .din-cols span { background:var(--azul); color:#fff; text-align:center; padding:4px 2px; border-left:1px solid #fff3; line-height:1.2; }
+.din-etapa { display:flex; align-items:center; padding:6px; font-weight:700; border-radius:6px; color:#1d2733; } .din-etapa.cab { background:#5b6472; color:#fff; }
+.din-zona { position:relative; overflow:hidden; background-image:linear-gradient(90deg, var(--borde) 1px, transparent 1px); border:1px solid var(--borde); border-radius:6px; }
+.din-barra { position:absolute; height:24px; border-radius:5px; box-shadow:0 1px 2px #0002; display:flex; align-items:center; }
+.din-barra i { position:absolute; left:0; top:0; bottom:0; background:#0002; border-radius:5px; } .din-barra span { position:relative; padding:0 6px; white-space:nowrap; font-weight:600; color:#1d2733; }
+.et-obra_negra { background:#f6d743; } .et-obra_gris { background:#8fd0f5; } .et-obra_blanca { background:#a8e6bf; } .et-terminado { background:#cfd4dc; } .et-otros, .et-sin_etapa { background:#f6a86b; }
+.leyenda i.et-obra_negra, .leyenda i.et-obra_gris, .leyenda i.et-obra_blanca, .leyenda i.et-terminado, .leyenda i.et-otros { border-radius:3px; }
 .pestanas { display:flex; gap:6px; overflow-x:auto; }
 .pestanas button { flex:none; border:1px solid var(--borde); background:var(--tarjeta); color:var(--texto); border-radius:999px; padding:8px 14px; font:inherit; font-size:13px; }
 .pestanas button.on { background:var(--azul); border-color:var(--azul); color:#fff; font-weight:700; }
