@@ -21,7 +21,7 @@ function h(tag, attrs, ...hijos) {
 const n = (x) => Number(x || 0);
 const fmt = (x) => '$' + Math.abs(n(x)).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 // Negativo en rojo: pérdida, falta cobrar o lo que pusiste de tu bolsa.
-const dinero = (x, cls = '') => h('span', { class: (cls + (n(x) < 0 ? ' neg' : '')).trim() }, (n(x) < 0 ? '−' : '') + fmt(x));
+const dinero = (x, cls = '') => h('span', { style: 'white-space:nowrap', class: (cls + (n(x) < 0 ? ' neg' : '')).trim() }, (n(x) < 0 ? '−' : '') + fmt(x));
 const cant = (x) => n(x).toLocaleString('es-MX', { maximumFractionDigits: 2 });
 const hoy = () => new Date().toLocaleDateString('en-CA');
 const uuid = () => crypto.randomUUID();
@@ -42,11 +42,14 @@ function avisar(txt) {
   document.body.append(a); setTimeout(() => a.remove(), 3500);
 }
 function pintar(titulo, sub, ...contenido) {
-  document.getElementById('titulo').textContent = titulo;
+  const t = document.getElementById('titulo');
+  if (titulo instanceof Node) t.replaceChildren(titulo); else t.textContent = titulo;
   document.getElementById('sub').textContent = sub || '';
-  $app.replaceChildren(...contenido.flat());
+  $app.replaceChildren(...contenido.flat(Infinity).filter((x) => x != null && x !== false));
   window.scrollTo(0, 0);
 }
+const SVGNS = 'http://www.w3.org/2000/svg';
+function ic(id) { const s = document.createElementNS(SVGNS, 'svg'); s.setAttribute('class', 'i'); const u = document.createElementNS(SVGNS, 'use'); u.setAttribute('href', '#i-' + id); s.append(u); return s; }
 
 // ───────── Estado ─────────
 const est = { empresa: null, proyecto: null, proyectos: [], locales: [], cajas: [], vista: 'inicio' };
@@ -67,9 +70,14 @@ async function cargarContexto() {
 }
 
 function menu() {
-  const op = [['inicio', 'Inicio'], ['compra', 'Compra'], ['materiales', 'Materiales'], ['cajas', 'Cajas']];
+  const op = [['inicio', 'Inicio', 'casa'], ['compra', 'Compras', 'ticket'], ['materiales', 'Materiales', 'mat'], ['cajas', 'Cajas', 'caja']];
+  const boton = ([v, t, i]) => h('button', { class: est.vista === v ? 'on' : '', onclick: () => ir(v) }, ic(i), t);
   $nav.hidden = false;
-  $nav.replaceChildren(...op.map(([v, t]) => h('button', { class: est.vista === v ? 'on' : '', onclick: () => ir(v) }, t)));
+  $nav.replaceChildren(boton(op[0]), boton(op[1]),
+    h('button', { class: 'mic', title: 'Dictar compra', onclick: () => { est.dictar = true; ir('compra'); } }, ic('mic')),
+    boton(op[2]), boton(op[3]));
+  document.getElementById('side').replaceChildren(h('div', { class: 'logo' }, 'Control de Obra'),
+    ...op.map(([v, t, i]) => h('button', { class: est.vista === v ? 'on' : '', onclick: () => ir(v) }, ic(i), v === 'inicio' ? 'Tablero' : t)));
 }
 async function ir(vista) {
   est.vista = vista; menu();
@@ -78,7 +86,7 @@ async function ir(vista) {
 
 // ───────── Entrar ─────────
 function pantallaEntrar() {
-  $nav.hidden = true;
+  $nav.hidden = true; document.getElementById('side').replaceChildren();
   const correo = h('input', { type: 'email', placeholder: 'tu correo', autocomplete: 'email' }), msg = h('p', { class: 'mu' });
   pintar('Control de Obra', 'Entrar',
     h('div', { class: 'c', style: 'display:grid;gap:10px' },
@@ -96,7 +104,7 @@ function pantallaEntrar() {
 
 // ───────── Primera vez: empresa, proyecto, locales ─────────
 function pantallaArranque() {
-  $nav.hidden = true;
+  $nav.hidden = true; document.getElementById('side').replaceChildren();
   const emp = h('input', { placeholder: 'Ej. IVSa Proyecto y Construcción', value: est.empresa ? est.empresa.nombre : '' });
   const proy = h('input', { placeholder: 'Ej. Plaza Cerro del Tesoro' });
   const locs = h('input', { placeholder: 'Ej. Local 1, Local 2, Local 3' });
@@ -130,32 +138,91 @@ function pantallaArranque() {
 
 // ───────── Inicio ─────────
 async function pantallaInicio() {
-  const [fin, cajas] = await Promise.all([
-    q(sb.from('v_proyecto_finanzas').select('*').eq('proyecto_id', est.proyecto.id).maybeSingle()),
+  const pid = est.proyecto.id;
+  const [fin, cajas, porLocal, cambios, compras, provs] = await Promise.all([
+    q(sb.from('v_proyecto_finanzas').select('*').eq('proyecto_id', pid).maybeSingle()),
     q(sb.from('v_cajas_saldo').select('*').eq('empresa_id', est.empresa.id)),
+    q(sb.from('v_costo_local').select('*').eq('proyecto_id', pid)),
+    q(sb.from('cambios').select('id,descripcion,importe,estado').eq('proyecto_id', pid).is('archivado_en', null).order('creado_en', { ascending: false }).limit(6)),
+    q(sb.from('v_compras_resumen').select('*').eq('proyecto_id', pid).order('fecha', { ascending: false }).limit(8)),
+    q(sb.from('proveedores').select('id,nombre').eq('empresa_id', est.empresa.id)),
   ]);
-  const f = fin || {};
-  const cifra = (t, v, ayuda) => h('div', { class: 'c' }, h('div', { class: 'mu' }, t), h('div', { class: 'grande' }, dinero(v)), ayuda ? h('div', { class: 'mu' }, ayuda) : null);
-  const selProy = h('select', { onchange: (e) => {
-    if (e.target.value === '+') return pantallaArranque();
-    guardado.set('proyecto', e.target.value); arrancar();
-  } }, est.proyectos.map((p) => h('option', { value: p.id, selected: p.id === est.proyecto.id }, p.nombre)), h('option', { value: '+' }, '+ Nuevo proyecto'));
-  pintar('Inicio', est.empresa.nombre,
-    selProy,
-    h('button', { class: 'btn', onclick: () => ir('compra') }, '+ Compra / ticket'),
-    h('div', { class: 'grid2' },
-      cifra('Pagado', f.pagado, 'Dinero que ya salió'),
-      cifra('Por pagar', f.por_pagar, 'Negativo = pagaste de más'),
-      cifra('Comprometido', f.comprometido, 'Compras y contratos'),
-      cifra('Recibido', f.recibido, 'Material o trabajo que llegó')),
-    h('div', { class: 'c' },
-      h('div', { class: 'row' }, h('span', { class: 'mu' }, 'Presupuesto base'), dinero(f.presupuesto_base, 'b')),
-      h('div', { class: 'row' }, h('span', { class: 'mu' }, 'Cambios aprobados'), dinero(f.cambios_aprobados)),
-      h('div', { class: 'row' }, h('span', { class: 'mu' }, 'Cambios pendientes (no suman)'), dinero(f.cambios_pendientes)),
-      h('div', { class: 'row' }, h('span', { class: 'b' }, 'Presupuesto vigente'), dinero(f.presupuesto_vigente, 'b'))),
-    h('div', { class: 'c' }, h('div', { class: 'b' }, 'Cajas'),
-      cajas.length ? cajas.map((c) => h('div', { class: 'row' }, h('span', {}, c.nombre), dinero(c.saldo, 'b'))) : h('p', { class: 'mu' }, 'Sin cajas.'),
-      h('p', { class: 'mu' }, 'En rojo: lo que pusiste de tu bolsa o falta reponer.')));
+  const lineas = compras.length ? await q(sb.from('compra_lineas').select('compra_id,descripcion,local_id').in('compra_id', compras.map((c) => c.compra_id))) : [];
+  const f = fin || {}, prov = Object.fromEntries(provs.map((p) => [p.id, p.nombre]));
+  const linea1 = (id) => lineas.find((l) => l.compra_id === id) || {};
+  const kpi = (t, v, ayuda, cls = '', barra = null) => h('div', { class: 'kpi ' + cls }, h('div', { class: 't' }, t), h('div', { class: 'v' }, dinero(v)),
+    barra != null ? h('div', { class: 'barra' }, h('i', { style: `width:${Math.max(0, Math.min(100, barra))}%` })) : null, ayuda ? h('div', { class: 't' }, ayuda) : null);
+  const vigente = n(f.presupuesto_vigente), disponible = vigente - n(f.comprometido);
+
+  // Lo que requiere atención (todo sale de datos reales).
+  const alertas = [];
+  cajas.filter((c) => n(c.saldo) < 0).forEach((c) => alertas.push(['', `${c.nombre} en negativo (de tu bolsa)`, dinero(c.saldo), 'cajas']));
+  const pend = cambios.filter((c) => c.estado === 'pendiente');
+  if (pend.length) alertas.push(['am', `${pend.length} cambio(s) por aprobar`, dinero(f.cambios_pendientes), 'inicio']);
+  const porPagar = compras.filter((c) => n(c.por_pagar) > 0);
+  if (porPagar.length) alertas.push(['am', `${porPagar.length} compra(s) por pagar`, dinero(porPagar.reduce((s, c) => s + n(c.por_pagar), 0)), 'inicio']);
+  const anticipos = compras.filter((c) => n(c.anticipo_sin_recibir) > 0);
+  if (anticipos.length) alertas.push(['am', `${anticipos.length} anticipo(s) sin recibir`, dinero(anticipos.reduce((s, c) => s + n(c.anticipo_sin_recibir), 0)), 'inicio']);
+  if (vigente > 0 && disponible < 0) alertas.push(['', 'Comprometido arriba del presupuesto', dinero(disponible), 'inicio']);
+
+  // Gráfica: presupuesto contra comprometido por local.
+  let grafica = null;
+  if (porLocal.length) {
+    const max = Math.max(1, ...porLocal.map((r) => Math.max(n(r.presupuesto), n(r.comprometido)))), ancho = 90, alto = 150;
+    const svg = document.createElementNS(SVGNS, 'svg'); svg.setAttribute('viewBox', `0 0 ${porLocal.length * ancho + 20} ${alto + 30}`); svg.setAttribute('width', '100%'); svg.setAttribute('height', '190');
+    porLocal.forEach((r, i) => {
+      [[n(r.presupuesto), '#0f5e9c'], [n(r.comprometido), n(r.comprometido) > n(r.presupuesto) && n(r.presupuesto) > 0 ? '#c62828' : '#16c7ee']].forEach(([v, color], j) => {
+        const alt = Math.max(0, (v / max) * alto), rect = document.createElementNS(SVGNS, 'rect');
+        Object.entries({ x: 20 + i * ancho + j * 30, y: alto - alt, width: 26, height: alt, fill: color, rx: 2 }).forEach(([k, val]) => rect.setAttribute(k, val));
+        svg.append(rect);
+      });
+      const tx = document.createElementNS(SVGNS, 'text'); tx.setAttribute('x', 20 + i * ancho); tx.setAttribute('y', alto + 18); tx.setAttribute('font-size', '12'); tx.setAttribute('fill', 'currentColor');
+      tx.textContent = nombreLocal(r.local_id).slice(0, 12); svg.append(tx);
+    });
+    grafica = h('div', { class: 'c' }, h('h3', {}, 'Costo por local'), svg,
+      h('div', { class: 'leyenda' }, h('span', {}, h('i', { style: 'background:#0f5e9c' }), 'Presupuesto'), h('span', {}, h('i', { style: 'background:#16c7ee' }), 'Comprometido'), h('span', {}, h('i', { style: 'background:#c62828' }), 'Pasado del presupuesto')));
+  }
+
+  const estadoCompra = (c) => n(c.anticipo_sin_recibir) > 0 ? ['Anticipo', 't3'] : n(c.por_pagar) <= 0 ? ['Pagada', 't1'] : n(c.pagado) !== 0 ? ['Pago parcial', 't2'] : ['Por pagar', 't4'];
+  const suma = (k) => compras.reduce((s, c) => s + n(c[k]), 0);
+  const tabla = compras.length ? h('div', { class: 'c solo-pc', style: 'overflow-x:auto' }, h('h3', {}, 'Compras recientes'), h('table', {},
+    h('thead', {}, h('tr', {}, ['Fecha', 'Proveedor', 'Concepto', 'Local'].map((x) => h('th', {}, x)), ['Comprometido', 'Recibido', 'Pagado', 'Por pagar'].map((x) => h('th', { class: 'n' }, x)), h('th', {}, 'Estado'))),
+    h('tbody', {}, compras.map((c) => { const l = linea1(c.compra_id), [et, cl] = estadoCompra(c); return h('tr', {},
+      h('td', {}, String(c.fecha).slice(5).split('-').reverse().join('/')), h('td', {}, prov[c.proveedor_id] || '—'), h('td', {}, l.descripcion || '—'), h('td', {}, nombreLocal(l.local_id)),
+      ['comprometido', 'recibido', 'pagado', 'por_pagar'].map((k) => h('td', { class: 'n' }, dinero(c[k]))), h('td', {}, h('span', { class: 'tag ' + cl }, et))); }),
+      h('tr', { class: 'tot' }, h('td', { colspan: 4 }, 'Total'), ['comprometido', 'recibido', 'pagado', 'por_pagar'].map((k) => h('td', { class: 'n' }, dinero(suma(k)))), h('td', {}))))) : null;
+
+  const selProy = h('select', { onchange: (e) => { if (e.target.value === '+') return pantallaArranque(); guardado.set('proyecto', e.target.value); arrancar(); } },
+    est.proyectos.map((p) => h('option', { value: p.id, selected: p.id === est.proyecto.id }, p.nombre)), h('option', { value: '+' }, '+ Nuevo proyecto'));
+
+  pintar(selProy, est.empresa.nombre,
+    h('div', { class: 'kpis' },
+      kpi('Presupuesto vigente', vigente, `Base ${fmt(f.presupuesto_base)} + cambios ${fmt(f.cambios_aprobados)}`, 'solo-pc'),
+      kpi('Comprometido', f.comprometido, 'Compras y contratos'),
+      kpi('Invertido (pagado)', f.pagado, vigente > 0 ? 'de ' + fmt(vigente) : 'Dinero que salió', '', vigente > 0 ? (100 * n(f.pagado)) / vigente : null),
+      kpi('Por pagar', f.por_pagar, n(f.por_pagar) < 0 ? 'Pagaste de más' : `${porPagar.length} compra(s)`),
+      kpi('Disponible del presupuesto', disponible, disponible < 0 ? 'Te pasaste' : 'Presupuesto − comprometido', 'solo-pc')),
+    h('button', { class: 'btn', onclick: () => ir('compra') }, ic('ticket'), 'Registrar compra / ticket'),
+    h('div', { class: 'rapidas solo-cel' },
+      h('div', { class: 'rap', onclick: () => ir('materiales') }, ic('mat'), 'Usar material'),
+      h('div', { class: 'rap', onclick: () => ir('cajas') }, ic('pasar'), 'Mover dinero'),
+      h('div', { class: 'rap', onclick: () => { est.dictar = true; ir('compra'); } }, ic('mic'), 'Dictar compra')),
+    h('div', { class: 'sec' }, 'Requiere tu atención'),
+    alertas.length ? alertas.map(([cl, t, d, v]) => h('div', { class: 'al ' + cl, onclick: () => ir(v) }, ic('alerta'), t, h('span', { class: 'd' }, d)))
+      : h('div', { class: 'al ok' }, ic('ok'), 'Todo en orden'),
+    h('div', { class: 'dos' }, grafica,
+      cambios.length ? h('div', { class: 'c' }, h('h3', {}, 'Cambios a presupuesto'),
+        cambios.map((c) => h('div', { class: 'mov' }, h('span', {}, c.descripcion), h('span', {}, dinero(c.importe), ' ',
+          h('span', { class: 'tag ' + ({ aprobado: 't1', pendiente: 't2', rechazado: 't3' })[c.estado] }, c.estado)))),
+        h('p', { class: 'mu' }, 'Los pendientes no suman al presupuesto.')) : null),
+    tabla,
+    compras.length ? h('div', { class: 'c solo-cel' }, h('h3', {}, 'Últimas compras'),
+      compras.slice(0, 5).map((c) => h('div', { class: 'mov' }, h('span', {}, linea1(c.compra_id).descripcion || '—', h('div', { class: 'mu' }, prov[c.proveedor_id] || '')), dinero(c.comprometido)))) : null,
+    h('div', { class: 'sec' }, 'Módulos'),
+    h('div', { class: 'tiles' },
+      h('div', { class: 'tile', onclick: () => ir('compra') }, ic('ticket'), 'Compras'),
+      h('div', { class: 'tile', onclick: () => ir('materiales') }, ic('mat'), 'Materiales'),
+      h('div', { class: 'tile', onclick: () => ir('cajas') }, ic('caja'), 'Cajas')));
 }
 
 // ───────── Compra rápida (con voz como borrador) ─────────
@@ -249,7 +316,7 @@ async function pantallaCompra() {
   // Voz: llena el borrador. Nunca guarda.
   const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (Rec) {
-    const boton = h('button', { type: 'button', class: 'mic', title: 'Dictar compra' }, '🎤'), ayuda = h('div', { class: 'mu' }, 'Dicta: “10 bultos de cemento a 250 en Ferretería Centro, pagué mil en efectivo, ya llegó”');
+    const boton = h('button', { type: 'button', class: 'micbtn', title: 'Dictar compra' }, ic('mic')), ayuda = h('div', { class: 'mu' }, 'Dicta: “10 bultos de cemento a 250 en Ferretería Centro, pagué mil en efectivo, ya llegó”');
     boton.onclick = () => {
       const r = new Rec(); r.lang = 'es-MX'; r.interimResults = false; boton.classList.add('oyendo');
       r.onresult = (e) => {
@@ -269,8 +336,9 @@ async function pantallaCompra() {
       r.onend = () => boton.classList.remove('oyendo');
       r.start();
     };
-    voz.replaceChildren(h('div', { class: 'row' }, ayuda, boton));
-  }
+    voz.replaceChildren(h('div', { class: 'c row' }, ayuda, boton));
+    if (est.dictar) { est.dictar = false; setTimeout(() => boton.click(), 50); }
+  } else if (est.dictar) { est.dictar = false; avisar('Este navegador no permite dictar. Usa Chrome.'); }
   pintar('Compra / ticket', est.proyecto.nombre, caja);
   dibujar();
 }

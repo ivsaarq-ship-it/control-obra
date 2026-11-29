@@ -193,6 +193,22 @@ left join lateral (select sum(total) as facturado from documentos
 left join lateral (select sum(monto) as pagado from pagos
                    where compra_id = c.id and cancelado_en is null) p on true;
 
+-- Por local: presupuesto base contra lo comprometido (para la gráfica del tablero).
+create or replace view v_costo_local with (security_invoker = true) as
+with pres as (
+  select pr.proyecto_id, coalesce(pa.local_id, '00000000-0000-0000-0000-000000000000'::uuid) as k, sum(pa.importe) as presupuesto
+    from partidas pa join presupuestos pr on pr.id = pa.presupuesto_id
+   where pr.estado = 'base' group by 1, 2),
+comp as (
+  select c.proyecto_id, coalesce(cl.local_id, '00000000-0000-0000-0000-000000000000'::uuid) as k,
+         sum(round(cl.importe * case when c.precios_incluyen_iva then 1 else 1 + c.tasa_iva end, 2)) as comprometido
+    from compra_lineas cl join compras c on c.id = cl.compra_id
+   where cl.cancelado_en is null and c.estado <> 'cancelada' group by 1, 2)
+select coalesce(p.proyecto_id, c.proyecto_id) as proyecto_id,
+       nullif(coalesce(p.k, c.k), '00000000-0000-0000-0000-000000000000'::uuid) as local_id,
+       coalesce(p.presupuesto, 0) as presupuesto, coalesce(c.comprometido, 0) as comprometido
+  from pres p full join comp c on c.proyecto_id = p.proyecto_id and c.k = p.k;
+
 -- ───────────────────────── Compra rápida (todo en un solo guardado) ─────────────────────────
 -- Crea compra + renglones + (entrega si ya llegó) + (pago total o parcial) + (comprobante).
 -- Si se manda dos veces con el mismo id, no duplica.
@@ -285,8 +301,8 @@ drop trigger if exists t_validar_transferencia on movimientos_caja;
 create constraint trigger t_validar_transferencia after insert or update on movimientos_caja
   deferrable initially deferred for each row execute function validar_transferencia();
 
-grant select on v_cajas_saldo, v_prestamos_saldo, v_compras_resumen to authenticated;
-revoke all on v_cajas_saldo, v_prestamos_saldo, v_compras_resumen from anon;
+grant select on v_cajas_saldo, v_prestamos_saldo, v_compras_resumen, v_costo_local to authenticated;
+revoke all on v_cajas_saldo, v_prestamos_saldo, v_compras_resumen, v_costo_local from anon;
 grant execute on function registrar_compra_rapida(jsonb), registrar_transferencia(uuid, uuid, numeric, text, uuid) to authenticated;
 revoke execute on function registrar_compra_rapida(jsonb), registrar_transferencia(uuid, uuid, numeric, text, uuid) from anon, public;
 

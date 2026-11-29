@@ -83,9 +83,15 @@ select registrar_compra_rapida(jsonb_build_object('id', 'e0000000-0000-0000-0000
 select ok((select saldo = -400 from v_cajas_saldo where caja_id = 'c0000000-0000-0000-0000-000000000002'), 'caja chica en −$400: lo que se puso de la bolsa');
 select debe_fallar($$insert into pagos (empresa_id, proyecto_id, monto) values ('a0000000-0000-0000-0000-00000000000a', '10000000-0000-0000-0000-000000000001', 0)$$, 'check', 'un pago de $0 no se acepta');
 
+-- Costo por local: presupuesto base contra comprometido.
+select ok((select presupuesto = 30000 and comprometido = 10000 from v_costo_local where local_id = '20000000-0000-0000-0000-000000000001'),
+          'Local 1: presupuesto $30,000 y comprometido $10,000');
+select ok((select presupuesto = 0 and comprometido = 1000 from v_costo_local where local_id = '20000000-0000-0000-0000-000000000002'),
+          'Local 2: sin presupuesto y $1,000 comprometido (la varilla)');
+
 -- Otra empresa no ve cajas ni préstamos.
 select set_config('request.jwt.claim.sub', '22222222-2222-2222-2222-222222222222', false);
-select ok((select count(*) = 0 from v_cajas_saldo) and (select count(*) = 0 from v_prestamos_saldo) and (select count(*) = 0 from trabajadores),
+select ok((select count(*) = 0 from v_costo_local) and (select count(*) = 0 from v_cajas_saldo) and (select count(*) = 0 from v_prestamos_saldo) and (select count(*) = 0 from trabajadores),
           'la empresa B no ve cajas, préstamos ni trabajadores de A');
 select debe_fallar($$select registrar_compra_rapida(jsonb_build_object('proyecto_id', '10000000-0000-0000-0000-000000000001', 'lineas', jsonb_build_array(jsonb_build_object('descripcion', 'X', 'cantidad', 1, 'precio_unitario', 1))))$$,
                    'Proyecto no encontrado|row-level security', 'B no puede registrar compras en el proyecto de A');

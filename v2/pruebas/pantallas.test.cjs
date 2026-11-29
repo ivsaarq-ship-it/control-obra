@@ -6,14 +6,14 @@ const raiz = path.join(__dirname, '..');
 
 const FALSO = `
 window.__llamadas = [];
-window.__db = { empresas: [], proyectos: [], locales: [], cajas: [], proveedores: [], materiales: [],
-  v_proyecto_finanzas: [], v_cajas_saldo: [], v_existencias: [] };
+window.__db = { empresas: [], proyectos: [], locales: [], cajas: [], proveedores: [], materiales: [], cambios: [], compra_lineas: [],
+  v_proyecto_finanzas: [], v_cajas_saldo: [], v_existencias: [], v_costo_local: [], v_compras_resumen: [] };
 window.__sesion = window.__sesionInicial;
 function consulta(tabla) {
   let filas = () => (window.__db[tabla] || []).slice(), filtros = [], unico = false, ins = null;
   const api = {
     select() { return api; }, order() { return api; }, limit() { return api; },
-    eq(c, v) { filtros.push((r) => r[c] === v); return api; }, is(c, v) { filtros.push((r) => r[c] == v); return api; },
+    eq(c, v) { filtros.push((r) => r[c] === v); return api; }, in(c, v) { filtros.push((r) => v.includes(r[c])); return api; }, is(c, v) { filtros.push((r) => r[c] == v); return api; },
     maybeSingle() { unico = true; return api; },
     insert(x) { ins = Array.isArray(x) ? x : [x]; return api; },
     then(ok, mal) {
@@ -75,7 +75,7 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   await p.fill('input[placeholder^="Ej. Plaza"]', 'Plaza prueba');
   await p.fill('input[placeholder^="Ej. Local 1"]', 'Local 1, Local 2');
   await p.click('text=Crear');
-  await p.waitForSelector('text=+ Compra / ticket');
+  await p.waitForSelector('text=Registrar compra / ticket');
   const ins = await p.evaluate(() => window.__llamadas.filter((x) => x[0] === 'insert').map((x) => x[1] + ':' + x[2].length));
   ok(ins.join() === 'empresas:1,proyectos:1,locales:2,cajas:1', 'primera vez crea empresa, proyecto, 2 locales y caja grande');
 
@@ -86,12 +86,31 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
     window.__db.v_cajas_saldo.push({ empresa_id: e.id, caja_id: window.__db.cajas[0].id, nombre: 'Caja grande', tipo: 'grande', saldo: -400 });
   });
   await p.click('nav >> text=Cajas'); await p.click('nav >> text=Inicio');
-  await p.waitForSelector('text=Presupuesto vigente');
+  await p.waitForSelector('text=Requiere tu atención');
   ok(await p.locator('.neg', { hasText: '−$200.00' }).count() === 1, 'por pagar negativo se ve en rojo (−$200.00)');
   ok(await p.locator('.neg', { hasText: '−$400.00' }).count() === 1, 'caja en negativo se ve en rojo (−$400.00)');
 
+  await p.evaluate(() => {
+    const pr = window.__db.proyectos[0], [l1, l2] = window.__db.locales;
+    window.__db.v_costo_local.push({ proyecto_id: pr.id, local_id: l1.id, presupuesto: 30000, comprometido: 22000 }, { proyecto_id: pr.id, local_id: l2.id, presupuesto: 15000, comprometido: 17000 });
+    window.__db.cambios.push({ proyecto_id: pr.id, descripcion: 'Ventana extra', importe: 2000, estado: 'aprobado' }, { proyecto_id: pr.id, descripcion: 'Muro divisorio', importe: 5000, estado: 'pendiente' });
+    window.__db.proveedores.push({ id: 'pv1', empresa_id: window.__db.empresas[0].id, nombre: 'Ferretería Centro' });
+    window.__db.v_compras_resumen.push({ compra_id: 'c1', proyecto_id: pr.id, proveedor_id: 'pv1', fecha: '2026-11-25', comprometido: 2500, recibido: 2500, pagado: 1000, por_pagar: 1500, anticipo_sin_recibir: 0 },
+      { compra_id: 'c2', proyecto_id: pr.id, proveedor_id: 'pv1', fecha: '2026-11-02', comprometido: -258.72, recibido: -258.72, pagado: -258.72, por_pagar: 0, anticipo_sin_recibir: 0 });
+    window.__db.compra_lineas.push({ compra_id: 'c1', descripcion: 'Cemento gris', local_id: l1.id }, { compra_id: 'c2', descripcion: 'Devolución kit', local_id: null });
+  });
+  await p.click('nav >> text=Cajas'); await p.click('nav >> text=Inicio');
+  await p.waitForSelector('text=Costo por local');
+  ok(await p.isVisible('text=1 cambio(s) por aprobar') && await p.isVisible('text=1 compra(s) por pagar'), 'alertas reales: cambios por aprobar y compras por pagar');
+  if (process.env.CAPTURAS) {
+    await p.screenshot({ path: process.env.CAPTURAS + '/v2_celular.png', fullPage: true });
+    await p.setViewportSize({ width: 1366, height: 900 }); await p.waitForTimeout(200);
+    await p.screenshot({ path: process.env.CAPTURAS + '/v2_computadora.png', fullPage: true });
+    await p.setViewportSize({ width: 390, height: 844 });
+  }
+
   // 4. Compra: no guarda si falta algo; luego manda todo en un solo paso.
-  await p.click('text=+ Compra / ticket');
+  await p.click('text=Registrar compra / ticket');
   await p.waitForSelector('text=Guardar compra');
   await p.click('text=Guardar compra');
   ok((await p.textContent('.error')).includes('¿Ya llegó?'), 'sin datos no guarda y dice qué falta');
@@ -103,7 +122,7 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   await p.locator('label:has-text("¿Cuánto pagaste?") input').fill('1000');
   ok((await p.textContent('.grande')).includes('$2,500.00'), 'total del ticket: $2,500.00');
   await p.click('text=Guardar compra');
-  await p.waitForSelector('text=+ Compra / ticket');
+  await p.waitForSelector('text=Registrar compra / ticket');
   const rpc = await p.evaluate(() => window.__llamadas.find((x) => x[1] === 'registrar_compra_rapida')[2].p);
   ok(rpc.ya_llego === true && rpc.pago_monto === 1000 && rpc.caja_id && rpc.lineas[0].cantidad === 10 && rpc.lineas[0].precio_unitario === 250 && rpc.proveedor_nombre === 'Ferretería Centro',
      'manda compra con entrega, pago parcial de $1,000, caja y renglón');
@@ -147,8 +166,8 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   await p.evaluate(() => { /* la base falsa se reinicia por página */ });
   await p.waitForSelector('text=Crear');
   await p.fill('input[placeholder^="Ej. IVSa"]', 'E'); await p.fill('input[placeholder^="Ej. Plaza"]', 'P'); await p.click('text=Crear');
-  await p.waitForSelector('text=+ Compra / ticket'); await p.click('text=+ Compra / ticket');
-  await p.click('.mic');
+  await p.waitForSelector('text=Registrar compra / ticket'); await p.click('text=Registrar compra / ticket');
+  await p.click('nav .mic');
   await p.waitForSelector('text=Borrador de voz');
   const v = await p.evaluate(() => JSON.parse(localStorage.getItem('co2:borrador_compra')));
   ok(v.lineas[0].descripcion === 'pintura' && v.lineas[0].precio_unitario === 900 && v.pago === 'no' && v.ya_llego === true && v.proveedor_nombre === 'Comex',
