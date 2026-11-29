@@ -131,7 +131,7 @@ window.CONFIG = {
   minutosBloqueoInactividad: 15,   // 15 min sin usar la app (abierta o cerrada): pide huella o PIN
 };
 </script>
-<script data-version="1.6.1-20261129012000">// id: core.vigia · tipo: proceso_base · módulo: core · deps: core.configuracion
+<script data-version="1.6.2-20261129020000">// id: core.vigia · tipo: proceso_base · módulo: core · deps: core.configuracion
 // Si la app no arranca: muestra qué pasó con botón "Reparar" (borra caché y recarga) y avisa el error al servidor
 // (tabla errores_app) para poder arreglarlo sin pedirle nada al dueño. Se repara sola 1 vez por versión.
 (function (raiz) {
@@ -1279,7 +1279,7 @@ window.crearClienteSupabase = function (cfg) {
     const vis = gs.filter((g) => filtro === 'todos' || g.estado === filtro);
     const tab = (id, txt) => h('button', { class: filtro === id ? 'on' : '', onclick: () => ctx.ir('gastos', { estado: id }) }, txt);
     const fila = (g) => h('div', { class: 'c toca', role: 'button', tabindex: '0', title: 'Editar o borrar', onclick: (e) => { if (!e.target.closest('button')) ctx.ir('gasto_nuevo', { id: g.id }); } },
-      h('div', { class: 'row' }, h('span', { class: 'lbl' }, g.nota || g.proveedor || tMap[g.tipo_id] || 'Gasto', g.cobrable === false ? h('span', { class: 'tag', title: 'Ajeno a la obra: no se cobra al cliente' }, ' Ajeno') : null), h('span', { class: 'b' }, dinero(g.monto))),
+      h('div', { class: 'row' }, h('span', { class: 'lbl' }, g.nota || g.proveedor || tMap[g.tipo_id] || 'Gasto', g.cobrable === false ? h('span', { class: 'tag', title: 'Ajeno a la obra: no se cobra al cliente' }, ' Ajeno') : null), h('span', { class: g.monto < 0 ? 'b rojo' : 'b' }, dinero(g.monto))),
       h('div', { class: 'row' }, h('span', { class: 'mu' }, [tMap[g.tipo_id], g.concepto_id ? nombreConcepto(cMap[g.concepto_id]) : null, fechaCorta(g.fecha)].filter(Boolean).join(' · ') + (g.comprobante ? ' · comprobante' : '')),
         g.estado === 'pagado' ? h('span', { class: 'tag p' }, 'Pagado')
           : h('button', { class: 'tag c2', style: 'border:0', title: 'Marcar como pagado', onclick: async () => { await ctx.datos.cambiar('gastos', g.id, { estado: 'pagado' }); ctx.aviso('Marcado como pagado'); ctx.recargar(); } }, 'Comprometido')));
@@ -1287,8 +1287,8 @@ window.crearClienteSupabase = function (cfg) {
       h('button', { class: 'btn', onclick: () => ctx.ir('gasto_nuevo') }, '+ Nuevo gasto'),
       h('button', { class: 'btn lig', onclick: () => ctx.ir('gastos_importar') }, 'Subir Excel / CSV / PDF'), // dictar: botón 🎤 fijo arriba del +
       h('div', { class: 'tabs' }, tab('todos', 'Todos'), tab('comprometido', 'Comprometido'), tab('pagado', 'Pagado')),
-      h('div', { class: 'grid2' }, h('div', { class: 'c' }, h('div', { class: 'mu' }, 'Comprometido'), h('div', { class: 'b nar' }, dinero(suma('comprometido')))),
-        h('div', { class: 'c' }, h('div', { class: 'mu' }, 'Pagado'), h('div', { class: 'b verde' }, dinero(suma('pagado'))))),
+      h('div', { class: 'grid2' }, h('div', { class: 'c' }, h('div', { class: 'mu' }, 'Comprometido'), h('div', { class: suma('comprometido') < 0 ? 'b rojo' : 'b nar' }, dinero(suma('comprometido')))),
+        h('div', { class: 'c' }, h('div', { class: 'mu' }, 'Pagado'), h('div', { class: suma('pagado') < 0 ? 'b rojo' : 'b verde' }, dinero(suma('pagado'))))),
       vis.length ? vis.map(fila) : h('p', { class: 'vacio' }, 'Sin gastos todavía.')] };
   };
 
@@ -1395,7 +1395,7 @@ window.crearClienteSupabase = function (cfg) {
         h('thead', {}, h('tr', {}, ['#', 'Fecha', 'Descripción', 'Categoría', 'Estado', 'Monto', ''].map((x) => h('th', { scope: 'col' }, x)))),
         h('tbody', {}, r.filas.map((f, i) => h('tr', { class: f.errores.length ? 'alerta' : '' },
           h('td', {}, String(f.n)), h('td', {}, celdaFecha(f, i)), h('td', {}, f.gasto.nota || ''), h('td', {}, f.categoria), h('td', {}, f.gasto.estado),
-          h('td', { class: 'num' }, isFinite(f.gasto.monto) ? dinero(f.gasto.monto) : '—'), h('td', {}, estadoFila(f)))))));
+          h('td', { class: f.gasto.monto < 0 ? 'num rojo' : 'num' }, isFinite(f.gasto.monto) ? dinero(f.gasto.monto) : '—'), h('td', {}, estadoFila(f)))))));
       const falta = r.faltanTipos.length ? h('div', { class: 'c alerta' }, h('div', { class: 'b' }, 'Falta en tu lista de tipos: ' + r.faltanTipos.join(', ')),
         h('div', { class: 'mu' }, 'Sin ese tipo no se puede guardar. ¿Lo agrego a la lista?'),
         h('button', { class: 'btn lig', onclick: async () => {
@@ -2265,7 +2265,7 @@ window.crearClienteSupabase = function (cfg) {
   };
 })(window);
 </script>
-</head><body data-version="1.6.1-20261129012000">
+</head><body data-version="1.6.2-20261129020000">
 <!-- id: acceso.pantalla · tipo: pantalla · módulo: acceso · deps: acceso.reglas, core.app -->
 <div id="portada"><img src="iconos/portada.jpg" alt="IVSa Proyecto &amp; Construcción"></div>
 <section id="acceso">
