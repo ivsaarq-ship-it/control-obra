@@ -81,7 +81,7 @@ function menu() {
     h('button', { class: 'mic', title: 'Dictar compra', 'aria-label': 'Dictar compra', onclick: () => { est.dictar = true; ir('compra'); } }, ic('mic')),
     boton(['compra', 'Ticket']), boton(['corte', 'Corte']));
   const lado = [['inicio', 'Tablero', 'casa'], ['compra', 'Compras', 'ticket'], ['materiales', 'Materiales', 'mat'], ['pagos', 'Pagos a personas', 'pasar'], ['cajas', 'Cajas', 'caja'],
-    ['avance', 'Avance de obra', 'cal'], ['corte', 'Corte del día', 'tabla'], ['tareas', 'Tareas e incidencias', 'alerta'], ['planos', 'Planos y documentos', 'tabla'], ['proyectos', 'Proyectos', 'casa']];
+    ['avance', 'Avance de obra', 'cal'], ['corte', 'Corte del día', 'tabla'], ['tareas', 'Tareas e incidencias', 'alerta'], ['planos', 'Planos y documentos', 'tabla'], ['reporte', 'Reporte en PDF', 'tabla'], ['proyectos', 'Proyectos', 'casa']];
   document.getElementById('side').replaceChildren(h('div', { class: 'logo' }, 'Control de Obra'),
     ...lado.map(([v, t, i]) => h('button', { class: est.vista === v ? 'on' : '', onclick: () => ir(v) }, ic(i), t)));
 }
@@ -255,7 +255,7 @@ const MODULOS = [
   ['Control', [['Presupuesto vs. gasto real', 'generadores'], ['Materiales y compras', 'materiales'], ['Mano de obra y estimaciones', 'pagos']]],
   ['Planeación', [['Cronograma de obra', 'avance'], ['Asignación de tareas', 'tareas'], ['Bitácora e incidencias', 'tareas'], ['Evidencia fotográfica', 'avance']]],
   ['Documentación', [['Control de versiones', 'planos'], ['Anotaciones y visor', 'planos'], ['RFIs y cambios', null]]],
-  ['Comunicación', [['Reportes automáticos', null], ['Canal con cliente', null], ['Sin conexión y permisos', null]]],
+  ['Comunicación', [['Reporte en PDF', 'reporte'], ['Canal con cliente', null], ['Sin conexión y permisos', null]]],
 ];
 
 // ───────── Corte del día ─────────
@@ -740,6 +740,69 @@ async function pantallaPlanos() {
       : h('div', { class: 'c mu' }, 'Todavía no hay planos ni documentos.'));
 }
 
+// ───────── Reporte de obra (se guarda como PDF desde el celular) ─────────
+async function pantallaReporte() {
+  const pid = est.proyecto.id, opc = (p) => q(p).catch(() => []);
+  const inicioMes = hoy().slice(0, 8) + '01';
+  est.repDesde = est.repDesde || inicioMes; est.repHasta = est.repHasta || hoy();
+  const enRango = (f) => f && f >= est.repDesde && f <= est.repHasta;
+  const [fin, etapas, avProy, avCon, compras, provs, personas, tareas, fotosR] = await Promise.all([
+    q(sb.from('v_proyecto_finanzas').select('*').eq('proyecto_id', pid).maybeSingle()),
+    opc(sb.from('v_costo_etapa').select('*').eq('proyecto_id', pid)),
+    q(sb.from('v_avance_proyecto').select('*').eq('proyecto_id', pid).maybeSingle()).catch(() => null),
+    opc(sb.from('v_avance_concepto').select('nombre,avance_real,avance_plan,inicio_plan,orden').eq('proyecto_id', pid).order('orden')),
+    opc(sb.from('v_compras_resumen').select('compra_id,fecha,proveedor_id,comprometido,pagado,por_pagar').eq('proyecto_id', pid)),
+    opc(sb.from('proveedores').select('id,nombre').eq('empresa_id', est.empresa.id)),
+    opc(sb.from('v_contratos_saldo').select('contrato_id,trabajador,oficio,pagado,falta,finiquitado').eq('proyecto_id', pid)),
+    opc(sb.from('tareas_obra').select('titulo,tipo,prioridad,estado,fecha_limite,archivado_en').eq('proyecto_id', pid)),
+    opc(sb.from('fotos_obra').select('ruta,nota,fecha,tipo,cancelado_en').eq('proyecto_id', pid).eq('tipo', 'avance')),
+  ]);
+  const quien = Object.fromEntries(personas.map((x) => [x.contrato_id, x.trabajador]));
+  const pagosMO = personas.length ? await opc(sb.from('pagos_mano_obra').select('fecha,contrato_id,tipo,monto,cancelado_en').in('contrato_id', Object.keys(quien))) : [];
+  const fotos = await conUrls(fotosR.filter((x) => !x.cancelado_en && enRango(x.fecha)).slice(0, 9)).catch(() => []);
+  const f = fin || {}, m2 = n(est.proyecto.m2_construccion), prov = Object.fromEntries(provs.map((x) => [x.id, x.nombre]));
+  const comprasP = compras.filter((c) => enRango(c.fecha)).sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)));
+  const pagosP = pagosMO.filter((x) => !x.cancelado_en && enRango(x.fecha));
+  const gastoP = comprasP.reduce((a, c) => a + n(c.comprometido), 0) + pagosP.reduce((a, x) => a + n(x.monto), 0);
+  const abiertas = tareas.filter((t) => !t.archivado_en && t.estado !== 'hecha');
+  const fila = (a, b) => h('div', { class: 'mov' }, h('span', {}, a), b);
+  const desde = h('input', { type: 'date', value: est.repDesde }), hasta = h('input', { type: 'date', value: est.repHasta });
+  const enConcepto = avCon.filter((c) => c.inicio_plan || n(c.avance_real) > 0);
+  pintar('Reporte de obra', est.proyecto.nombre,
+    h('div', { class: 'c no-imprimir', style: 'display:grid;gap:10px' },
+      h('div', { class: 'grid2' }, h('label', {}, 'Desde', desde), h('label', {}, 'Hasta', hasta)),
+      h('button', { class: 'btn o2', onclick: () => { est.repDesde = desde.value || inicioMes; est.repHasta = hasta.value || hoy(); pantallaReporte(); } }, 'Actualizar periodo'),
+      h('button', { class: 'btn', onclick: () => window.print() }, 'Guardar PDF / imprimir'),
+      h('p', { class: 'mu', style: 'margin:0' }, 'En la ventana que se abre elige "Guardar como PDF". Luego lo compartes por WhatsApp o correo.')),
+    h('div', { class: 'reporte' },
+      h('div', { class: 'c' }, h('h3', {}, `${est.empresa.nombre} · ${est.proyecto.nombre}`),
+        h('div', { class: 'mu' }, `Periodo ${fechaCorta(est.repDesde)}/${est.repDesde.slice(0, 4)} al ${fechaCorta(est.repHasta)}/${est.repHasta.slice(0, 4)} · generado ${new Date().toLocaleString('es-MX')}`)),
+      h('div', { class: 'c' }, h('h3', {}, 'Resumen'),
+        fila('Avance real', h('b', {}, avProy ? n(avProy.avance_real) + '%' : '—')),
+        fila('Avance planeado a hoy', h('b', {}, avProy && avProy.avance_plan != null ? n(avProy.avance_plan) + '%' : '—')),
+        fila('Gastado en el periodo', dinero(gastoP, 'b')),
+        fila('Total comprometido de la obra', dinero(f.comprometido)),
+        fila('Pagado (compras)', dinero(f.pagado)),
+        fila('Por pagar (compras)', dinero(f.por_pagar)),
+        fila('Por pagar (mano de obra)', dinero(personas.filter((x) => !x.finiquitado).reduce((a, x) => a + Math.max(0, n(x.falta)), 0))),
+        n(f.presupuesto_vigente) ? fila('Presupuesto vigente', dinero(f.presupuesto_vigente)) : null,
+        m2 > 0 ? fila(`Costo por m² (${cant(m2)} m²)`, dinero(n(f.comprometido) / m2, 'b')) : null),
+      etapas.some((e) => n(e.costo)) ? h('div', { class: 'c' }, h('h3', {}, 'Costo por etapa'),
+        Object.keys(ETAPAS).map((k) => etapas.find((e) => e.etapa === k)).filter((e) => e && n(e.costo))
+          .map((e) => fila(ETAPAS[e.etapa], h('span', {}, dinero(e.costo), m2 > 0 ? h('span', { class: 'mu' }, ' · ' + fmt(e.costo_m2) + '/m²') : null)))) : null,
+      enConcepto.length ? h('div', { class: 'c' }, h('h3', {}, 'Avance por concepto'),
+        enConcepto.map((c) => fila(c.nombre, h('b', {}, n(c.avance_real) + '%' + (c.avance_plan != null ? ` (plan ${n(c.avance_plan)}%)` : ''))))) : null,
+      h('div', { class: 'c' }, h('h3', {}, 'Compras del periodo'),
+        comprasP.length ? comprasP.map((c) => fila(fechaCorta(c.fecha) + ' · ' + (prov[c.proveedor_id] || 'Sin proveedor'), dinero(c.comprometido))) : h('p', { class: 'mu' }, 'Sin compras.')),
+      h('div', { class: 'c' }, h('h3', {}, 'Pagos a personas del periodo'),
+        pagosP.length ? pagosP.map((x) => fila(fechaCorta(x.fecha) + ' · ' + quien[x.contrato_id] + ' · ' + x.tipo, dinero(x.monto))) : h('p', { class: 'mu' }, 'Sin pagos.')),
+      h('div', { class: 'c' }, h('h3', {}, 'Pendientes abiertos'),
+        abiertas.length ? abiertas.map((t) => fila((t.tipo === 'incidencia' ? 'Incidencia: ' : '') + t.titulo, h('span', { class: 'mu' }, t.prioridad + (t.fecha_limite ? ' · ' + fechaCorta(t.fecha_limite) : ''))))
+          : h('p', { class: 'mu' }, 'Sin pendientes.')),
+      fotos.length ? h('div', { class: 'c' }, h('h3', {}, 'Fotos de avance'), h('div', { class: 'fotos' }, fotos.map((x) => h('figure', {},
+        x.url ? h('img', { src: x.url, alt: x.nota || 'Foto de avance' }) : null, h('figcaption', {}, fechaCorta(x.fecha) + (x.nota ? ' · ' + x.nota : '')))))) : null));
+}
+
 // Pantallas que todavía no existen: avisan en vez de fallar.
 const pantallaPronto = (titulo, texto) => async () => pintar(titulo, est.proyecto.nombre, h('div', { class: 'c' }, h('h3', {}, 'En construcción'), h('p', { class: 'mu' }, texto)));
 
@@ -1001,7 +1064,7 @@ async function pantallaProyectos() {
 }
 
 const PANTALLAS = { proyectos: pantallaProyectos, inicio: pantallaInicio, compra: pantallaCompra, materiales: pantallaMateriales, cajas: pantallaCajas,
-  corte: pantallaCorte, pagos: pantallaPagos, tareas: pantallaTareas, planos: pantallaPlanos,
+  corte: pantallaCorte, pagos: pantallaPagos, tareas: pantallaTareas, planos: pantallaPlanos, reporte: pantallaReporte,
   avance: pantallaAvance,
   generadores: pantallaGeneradores };
 

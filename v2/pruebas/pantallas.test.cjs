@@ -305,6 +305,13 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   await p.click('button:has-text("Subir")'); await p.waitForTimeout(300);
   const pl = await p.evaluate(() => ({ up: window.__llamadas.findLast((x) => x[0] === 'upload'), ins: window.__llamadas.find((x) => x[1] === 'planos_obra'), emp: window.__db.empresas[0].id }));
   ok(pl.ins && pl.ins[2][0].nombre === 'Planta arquitectónica' && pl.ins[2][0].ruta === pl.up[1] && pl.up[1].startsWith(pl.emp + '/'), 'planos: sube el archivo a la carpeta de la empresa y registra la versión');
+  // 6g. Reporte en PDF.
+  await p.evaluate(() => { window.print = () => { window.__impreso = true; }; });
+  await p.click('nav >> text=Inicio'); await p.click('summary:has-text("Comunicación")'); await p.click('.mod button:has-text("Reporte en PDF")');
+  await p.waitForSelector('text=Avance por concepto');
+  ok(await p.isVisible('text=Avance real') && await p.isVisible('text=Pendientes abiertos') && await p.isVisible('text=Concreto'), 'reporte: resumen, avance por concepto y pendientes');
+  await p.click('button:has-text("Guardar PDF")');
+  ok(await p.evaluate(() => window.__impreso === true), 'reporte: botón abre guardar como PDF');
   await p.close();
 
   // 7. Voz: llena el borrador y NO guarda.
