@@ -184,7 +184,7 @@ function tarjetaProveedores(provs) {
   };
   const caja = h('details', { class: 'per proveedores', open: est.provAbierto || false },
     h('summary', {}, h('span', { style: 'flex:1' }, h('b', {}, 'Proveedores'),
-      h('div', { class: 'mu' }, `${provs.length} registrado(s) · por oficio: concreto, herrería, carpintería…`))),
+      h('div', { class: 'mu' }, `${provs.length} registrado(s) · ordenados por oficio`))),
     h('div', { class: 'det' }, h('div', { class: 'giros' }, Object.keys(GIROS).map(grupo)), msg));
   caja.addEventListener('toggle', () => { est.provAbierto = caja.open; });
   return caja;
