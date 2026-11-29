@@ -109,6 +109,13 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
     await p.setViewportSize({ width: 390, height: 844 });
   }
 
+  await p.click('text=Proyectos y locales');
+  await p.waitForSelector('text=Nuevo proyecto u obra');
+  await p.fill('input[placeholder="Nuevo local o zona común"]', 'Local 3');
+  await p.click('text=+ Agregar local');
+  await p.waitForSelector('text=Local 1 · Local 2 · Local 3');
+  ok(true, 'proyectos: se ve la lista y se agrega un local');
+  await p.click('nav >> text=Inicio');
   // 4. Compra: no guarda si falta algo; luego manda todo en un solo paso.
   await p.click('text=Registrar compra / ticket');
   await p.waitForSelector('text=Guardar compra');

@@ -70,12 +70,12 @@ async function cargarContexto() {
 }
 
 function menu() {
-  const op = [['inicio', 'Inicio', 'casa'], ['compra', 'Compras', 'ticket'], ['materiales', 'Materiales', 'mat'], ['cajas', 'Cajas', 'caja']];
+  const op = [['inicio', 'Inicio', 'casa'], ['compra', 'Compras', 'ticket'], ['materiales', 'Materiales', 'mat'], ['cajas', 'Cajas', 'caja'], ['proyectos', 'Proyectos', 'casa']];
   const boton = ([v, t, i]) => h('button', { class: est.vista === v ? 'on' : '', onclick: () => ir(v) }, ic(i), t);
   $nav.hidden = false;
   $nav.replaceChildren(boton(op[0]), boton(op[1]),
     h('button', { class: 'mic', title: 'Dictar compra', onclick: () => { est.dictar = true; ir('compra'); } }, ic('mic')),
-    boton(op[2]), boton(op[3]));
+    boton(op[2]), boton(op[3]));  // Proyectos: en el menú lateral, el selector y los módulos
   document.getElementById('side').replaceChildren(h('div', { class: 'logo' }, 'Control de Obra'),
     ...op.map(([v, t, i]) => h('button', { class: est.vista === v ? 'on' : '', onclick: () => ir(v) }, ic(i), v === 'inicio' ? 'Tablero' : t)));
 }
@@ -197,8 +197,8 @@ async function pantallaInicio() {
       ['comprometido', 'recibido', 'pagado', 'por_pagar'].map((k) => h('td', { class: 'n' }, dinero(c[k]))), h('td', {}, h('span', { class: 'tag ' + cl }, et))); }),
       h('tr', { class: 'tot' }, h('td', { colspan: 4 }, 'Total'), ['comprometido', 'recibido', 'pagado', 'por_pagar'].map((k) => h('td', { class: 'n' }, dinero(suma(k)))), h('td', {}))))) : null;
 
-  const selProy = h('select', { onchange: (e) => { if (e.target.value === '+') return pantallaArranque(); guardado.set('proyecto', e.target.value); arrancar(); } },
-    est.proyectos.map((p) => h('option', { value: p.id, selected: p.id === est.proyecto.id }, p.nombre)), h('option', { value: '+' }, '+ Nuevo proyecto'));
+  const selProy = h('select', { onchange: (e) => { if (e.target.value === '+') return ir('proyectos'); guardado.set('proyecto', e.target.value); arrancar(); } },
+    est.proyectos.map((p) => h('option', { value: p.id, selected: p.id === est.proyecto.id }, p.nombre)), h('option', { value: '+' }, '+ Nuevo proyecto / administrar'));
 
   pintar(selProy, est.empresa.nombre,
     h('div', { class: 'kpis' },
@@ -227,7 +227,8 @@ async function pantallaInicio() {
     h('div', { class: 'tiles' },
       h('div', { class: 'tile', onclick: () => ir('compra') }, ic('ticket'), 'Compras'),
       h('div', { class: 'tile', onclick: () => ir('materiales') }, ic('mat'), 'Materiales'),
-      h('div', { class: 'tile', onclick: () => ir('cajas') }, ic('caja'), 'Cajas')));
+      h('div', { class: 'tile', onclick: () => ir('cajas') }, ic('caja'), 'Cajas'),
+      h('div', { class: 'tile', onclick: () => ir('proyectos') }, ic('casa'), 'Proyectos y locales')));
 }
 
 // ───────── Compra rápida (con voz como borrador) ─────────
@@ -426,7 +427,49 @@ async function pantallaCajas() {
     msg);
 }
 
-const PANTALLAS = { inicio: pantallaInicio, compra: pantallaCompra, materiales: pantallaMateriales, cajas: pantallaCajas };
+// ───────── Proyectos y locales ─────────
+async function pantallaProyectos() {
+  const [proys, locs] = await Promise.all([
+    q(sb.from('proyectos').select('id,nombre,ubicacion').eq('empresa_id', est.empresa.id).is('archivado_en', null).order('creado_en')),
+    q(sb.from('locales').select('id,proyecto_id,nombre,tipo').eq('empresa_id', est.empresa.id).is('archivado_en', null).order('nombre')),
+  ]);
+  const msg = h('p', { class: 'error' });
+  const hacer = (fn) => async (ev) => {
+    msg.textContent = ''; ev.target.disabled = true;
+    try { await fn(); avisar('Guardado'); await cargarContexto(); pantallaProyectos(); } catch (e) { msg.textContent = mensaje(e); ev.target.disabled = false; }
+  };
+  const nombre = h('input', { placeholder: 'Ej. Plaza Cerro del Tesoro' }), ubic = h('input', { placeholder: 'Ubicación (opcional)' }), nuevosLocs = h('input', { placeholder: 'Locales: Local 1, Local 2' });
+  pintar('Proyectos', est.empresa.nombre,
+    proys.map((p) => {
+      const local = h('input', { placeholder: 'Nuevo local o zona común' }), tipo = h('select', {}, h('option', { value: 'local' }, 'Local'), h('option', { value: 'zona_comun' }, 'Zona común'));
+      return h('div', { class: 'c', style: 'display:grid;gap:8px' },
+        h('div', { class: 'row' }, h('div', {}, h('div', { class: 'b' }, p.nombre), p.ubicacion ? h('div', { class: 'mu' }, p.ubicacion) : null),
+          p.id === est.proyecto.id ? h('span', { class: 'tag t1' }, 'Abierto') : h('button', { class: 'btn o2 chico', onclick: () => { guardado.set('proyecto', p.id); arrancar(); } }, 'Abrir')),
+        h('div', { class: 'mu' }, (locs.filter((l) => l.proyecto_id === p.id).map((l) => l.nombre).join(' · ')) || 'Sin locales'),
+        h('div', { class: 'grid2' }, local, tipo),
+        h('button', { class: 'btn o2 chico', onclick: hacer(async () => {
+          if (!local.value.trim()) throw new Error('Escribe el nombre del local.');
+          await q(sb.from('locales').insert({ empresa_id: est.empresa.id, proyecto_id: p.id, nombre: local.value.trim(), tipo: tipo.value }));
+        }) }, '+ Agregar local'),
+        proys.length > 1 ? h('button', { class: 'btn o2 chico', onclick: hacer(async () => {
+          if (!confirm(`¿Archivar "${p.nombre}"? No se borra nada; deja de aparecer en la lista.`)) throw new Error('Cancelado.');
+          await q(sb.from('proyectos').update({ archivado_en: new Date().toISOString() }).eq('id', p.id));
+          if (p.id === est.proyecto.id) guardado.quitar('proyecto');
+        }) }, 'Archivar proyecto') : null);
+    }),
+    h('div', { class: 'c', style: 'display:grid;gap:10px' }, h('h3', {}, 'Nuevo proyecto u obra'), nombre, ubic, nuevosLocs,
+      h('button', { class: 'btn', onclick: hacer(async () => {
+        if (!nombre.value.trim()) throw new Error('Escribe el nombre del proyecto.');
+        const id = uuid();
+        await q(sb.from('proyectos').insert({ id, empresa_id: est.empresa.id, nombre: nombre.value.trim(), ubicacion: ubic.value.trim() || null }));
+        const ns = nuevosLocs.value.split(',').map((x) => x.trim()).filter(Boolean);
+        if (ns.length) await q(sb.from('locales').insert(ns.map((n2) => ({ empresa_id: est.empresa.id, proyecto_id: id, nombre: n2 }))));
+        guardado.set('proyecto', id);
+      }) }, 'Crear proyecto')),
+    msg);
+}
+
+const PANTALLAS = { proyectos: pantallaProyectos, inicio: pantallaInicio, compra: pantallaCompra, materiales: pantallaMateriales, cajas: pantallaCajas };
 
 async function arrancar() {
   try {
