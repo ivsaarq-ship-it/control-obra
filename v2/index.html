@@ -63,6 +63,9 @@ nav#nav .mic svg { width:26px; height:26px; }
 .kpi.rojo .v { color:var(--rojo); }
 .verde { color:var(--verde); } .rojo { color:var(--rojo); }
 .gantt { position:relative; height:8px; background:var(--fondo); border-radius:4px; margin-top:6px; overflow:hidden; }
+.pestanas { display:flex; gap:6px; overflow-x:auto; }
+.pestanas button { flex:none; border:1px solid var(--borde); background:var(--tarjeta); color:var(--texto); border-radius:999px; padding:8px 14px; font:inherit; font-size:13px; }
+.pestanas button.on { background:var(--azul); border-color:var(--azul); color:#fff; font-weight:700; }
 .medidas { display:grid; grid-template-columns:2fr repeat(4,1fr); gap:6px; } .medidas input { padding:9px 6px; min-width:0; }
 .gantt i { position:absolute; left:0; top:0; bottom:0; border-radius:4px; } .gantt .plan { background:var(--borde); } .gantt .real { background:var(--verde); }
 .per { background:var(--tarjeta); border:1px solid var(--borde); border-radius:12px; box-shadow:0 1px 4px #0001; overflow:hidden; }

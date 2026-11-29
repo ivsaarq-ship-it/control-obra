@@ -9,7 +9,7 @@ window.__llamadas = [];
 window.__db = { empresas: [], proyectos: [], locales: [], cajas: [], proveedores: [], materiales: [], cambios: [], compra_lineas: [], conceptos_obra: [{ id: 'k1', proyecto_id: '*', nombre: 'Concreto', etapa: 'obra_negra', orden: 3 }], v_costo_etapa: [], v_costo_concepto: [],
   v_proyecto_finanzas: [], v_cajas_saldo: [], v_existencias: [], v_costo_local: [], v_compras_resumen: [],
   v_contratos_saldo: [], contratos_mano_obra: [], pagos_mano_obra: [], trabajadores: [], prestamos: [],
-  v_avance_concepto: [], v_avance_proyecto: [], avances_obra: [], presupuestos: [], partidas: [], v_partidas_detalle: [], generadores: [], insumos_apu: [] };
+  v_avance_concepto: [], v_avance_proyecto: [], avances_obra: [], presupuestos: [], partidas: [], v_partidas_detalle: [], generadores: [], insumos_apu: [], pagos: [], v_prestamos_saldo: [] };
 window.__sesion = window.__sesionInicial;
 function consulta(tabla) {
   let filas = () => (window.__db[tabla] || []).slice(), filtros = [], unico = false, ins = null, upd = null;
@@ -199,6 +199,18 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   await p.waitForTimeout(300);
   const ct = await p.evaluate(() => window.__llamadas.find((x) => x[1] === 'contratos_mano_obra' && x[0] === 'insert'));
   ok(ct && ct[2][0].monto_contratado === 8000 && ct[2][0].forma_pago === 'destajo', 'pagos: agregar persona crea trabajador y contrato de $8,000');
+  await p.click('.pestanas >> text=Proveedores');
+  await p.waitForSelector('summary:has-text("Ferretería Centro")');
+  ok((await p.textContent('summary:has-text("Ferretería Centro")')).includes('$1,800.00'), 'proveedores: Ferretería Centro debe $1,800 (1,500 + 300)');
+  await p.click('summary:has-text("Ferretería Centro")');
+  await p.locator('.per[open] button:has-text("Pagar")').first().click();
+  await p.waitForTimeout(300);
+  const pp = await p.evaluate(() => window.__llamadas.find((x) => x[1] === 'pagos' && x[0] === 'insert'));
+  ok(pp && pp[2][0].compra_id && pp[2][0].monto > 0 && pp[2][0].caja_id && pp[2][0].metodo === 'efectivo', 'proveedores: pagar una compra queda ligado a la compra y a la caja');
+  await p.evaluate(() => { window.__db.v_prestamos_saldo.push({ proyecto_id: window.__db.proyectos[0].id, fecha: '2026-11-20', trabajador: 'Juan Pérez', monto: 1500, tipo: 'prestamo' }); });
+  await p.click('.pestanas >> text=Bitácora');
+  await p.waitForSelector('text=Préstamo');
+  ok(await p.isVisible('.tag:has-text("Compra")') && await p.isVisible('text=Juan Pérez'), 'bitácora: junta compras, pagos y préstamos por día');
 
   // 6c. Avance de obra: calendario plan vs real, registro del día y % en Inicio.
   await p.evaluate(() => {

@@ -89,6 +89,7 @@ function menu() {
 async function ir(vista, desdeAtras) {
   if (!PANTALLAS[vista]) vista = 'inicio';
   if (!desdeAtras && est.vista !== vista) history.pushState({ vista }, '');
+  if (vista === 'pagos' && !desdeAtras) est.tabPagos = 'personas';
   est.vista = vista; menu();
   try { await PANTALLAS[vista](); } catch (e) { pintar('Control de Obra', '', h('p', { class: 'error' }, mensaje(e))); }
 }
@@ -282,7 +283,15 @@ async function pantallaCorte() {
 
 // ───────── Pagos: personas (mano de obra) ─────────
 const FORMAS = { destajo: 'Destajo', dia: 'Por día', semana: 'Por semana' };
+// Pagos tiene pestañas: Personas, Proveedores, Bitácora (el calendario está en Avance).
+function pestanasPagos(actual) {
+  const t = (v, txt) => h('button', { class: actual === v ? 'on' : '', onclick: () => { est.tabPagos = v; pantallaPagos(); } }, txt);
+  return h('div', { class: 'pestanas' }, t('personas', 'Personas'), t('proveedores', 'Proveedores'), t('bitacora', 'Bitácora'),
+    h('button', { onclick: () => ir('avance') }, 'Calendario'));
+}
 async function pantallaPagos() {
+  if (est.tabPagos === 'proveedores') return pantallaProveedores();
+  if (est.tabPagos === 'bitacora') return pantallaBitacora();
   const pid = est.proyecto.id;
   const personas = await q(sb.from('v_contratos_saldo').select('*').eq('proyecto_id', pid));
   const msg = h('p', { class: 'error' });
@@ -333,7 +342,7 @@ async function pantallaPagos() {
   const nom = h('input', { placeholder: 'Nombre' }), oficio = h('input', { placeholder: 'Oficio (maestro, herrero, carpintero…)' });
   const forma = h('select', {}, Object.entries(FORMAS).map(([v, t]) => h('option', { value: v }, t)));
   const contratado = num('Monto contratado (total)');
-  pintar('Pagos', est.proyecto.nombre,
+  pintar('Pagos', est.proyecto.nombre, pestanasPagos('personas'),
     h('div', { class: 'kpis' },
       h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Dado'), h('div', { class: 'v verde' }, fmt(suma('pagado')))),
       h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Falta'), h('div', { class: 'v rojo' }, fmt(faltaTotal))),
@@ -350,6 +359,80 @@ async function pantallaPagos() {
         }) }, 'Agregar'))),
     msg,
     h('button', { class: 'btn o2', onclick: () => ir('cajas') }, ic('caja'), 'Ver cajas y meter dinero'));
+}
+
+// ───────── Proveedores: cuánto se le debe a cada uno y pagarle ─────────
+async function pantallaProveedores() {
+  const pid = est.proyecto.id;
+  const [compras, provs] = await Promise.all([
+    q(sb.from('v_compras_resumen').select('*').eq('proyecto_id', pid).order('fecha', { ascending: false })),
+    q(sb.from('proveedores').select('id,nombre').eq('empresa_id', est.empresa.id)),
+  ]);
+  const msg = h('p', { class: 'error' });
+  const hacer = (fn) => async (ev) => {
+    msg.textContent = ''; ev.target.disabled = true;
+    try { await fn(); avisar('Pago guardado'); pantallaProveedores(); } catch (e) { msg.textContent = mensaje(e); ev.target.disabled = false; }
+  };
+  const grupos = {};
+  compras.forEach((c) => { (grupos[c.proveedor_id || 'sin'] ||= []).push(c); });
+  const nombre = Object.fromEntries(provs.map((p) => [p.id, p.nombre]));
+  const suma = (cs, k) => cs.reduce((s, c) => s + n(c[k]), 0);
+  const lista = Object.entries(grupos).map(([id, cs]) => ({ id, nombre: nombre[id] || 'Sin proveedor', cs, debe: suma(cs, 'por_pagar'), pagado: suma(cs, 'pagado') }))
+    .sort((a, b) => b.debe - a.debe);
+  const tarjeta = (pv) => h('details', { class: 'per' },
+    h('summary', {}, h('span', {}, h('b', {}, pv.nombre), h('div', { class: 'mu' }, `${pv.cs.length} compra(s)`)),
+      h('span', { class: 'df' }, 'Pagado ', h('b', { class: 'verde' }, fmt(pv.pagado)), h('br'), 'Debe ', h('b', { class: pv.debe > 0 ? 'rojo' : '' }, fmt(Math.max(0, pv.debe))))),
+    h('div', { class: 'det' }, pv.cs.map((c) => {
+      const debe = n(c.por_pagar);
+      const monto = h('input', { type: 'number', step: 'any', inputmode: 'decimal', value: debe > 0 ? debe : '' });
+      const caja = h('select', {}, est.cajas.map((k) => h('option', { value: k.id }, k.nombre)));
+      const metodo = h('select', {}, ['efectivo', 'transferencia', 'tarjeta', 'cheque'].map((m) => h('option', { value: m }, m)));
+      return h('div', { class: 'mov', style: 'display:grid;gap:8px' },
+        h('div', { class: 'row' }, h('span', {}, fechaCorta(c.fecha) + (c.folio ? ' · ' + c.folio : ''), h('div', { class: 'mu' }, `Compra ${fmt(c.comprometido)} · pagado ${fmt(c.pagado)}`)),
+          debe > 0 ? h('b', { class: 'rojo' }, fmt(debe)) : h('span', { class: 'tag t1' }, 'Pagada')),
+        debe > 0 ? [h('div', { class: 'grid2' }, monto, caja), h('div', { class: 'grid2' }, metodo,
+          h('button', { class: 'btn chico', onclick: hacer(async () => {
+            if (!(n(monto.value) > 0)) throw new Error('Escribe el monto.');
+            await q(sb.from('pagos').insert({ id: uuid(), empresa_id: est.empresa.id, proyecto_id: pid, compra_id: c.compra_id, monto: n(monto.value), metodo: metodo.value, caja_id: caja.value || null }));
+          }) }, 'Pagar'))] : null);
+    })));
+  pintar('Pagos', est.proyecto.nombre, pestanasPagos('proveedores'),
+    h('div', { class: 'kpis' },
+      h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Pagado'), h('div', { class: 'v verde' }, fmt(suma(compras, 'pagado')))),
+      h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Se debe'), h('div', { class: 'v rojo' }, fmt(Math.max(0, suma(compras, 'por_pagar'))))),
+      h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Proveedores'), h('div', { class: 'v' }, String(lista.length)))),
+    lista.length ? lista.map(tarjeta) : h('div', { class: 'c mu' }, 'Todavía no hay compras. Regístralas con Ticket.'),
+    msg);
+}
+
+// ───────── Bitácora: todo lo que pasó en la obra, por día ─────────
+async function pantallaBitacora() {
+  const pid = est.proyecto.id;
+  const opc = (p) => q(p).catch(() => []); // si falta una migración, esa parte sale vacía
+  const [compras, pagos, personas, prestamos, avances, provs] = await Promise.all([
+    opc(sb.from('v_compras_resumen').select('compra_id,fecha,proveedor_id,comprometido,folio').eq('proyecto_id', pid).order('fecha', { ascending: false }).limit(40)),
+    opc(sb.from('pagos').select('fecha,monto,compra_id,metodo,cancelado_en').eq('proyecto_id', pid).order('fecha', { ascending: false }).limit(40)),
+    opc(sb.from('v_contratos_saldo').select('contrato_id,trabajador').eq('proyecto_id', pid)),
+    opc(sb.from('v_prestamos_saldo').select('fecha,trabajador,monto,tipo').eq('proyecto_id', pid).order('fecha', { ascending: false }).limit(40)),
+    opc(sb.from('avances_obra').select('fecha,concepto_id,avance,hecho,cancelado_en').eq('proyecto_id', pid).order('fecha', { ascending: false }).limit(40)),
+    opc(sb.from('proveedores').select('id,nombre').eq('empresa_id', est.empresa.id)),
+  ]);
+  const quien = Object.fromEntries(personas.map((p) => [p.contrato_id, p.trabajador]));
+  const pagosMO = personas.length ? await opc(sb.from('pagos_mano_obra').select('fecha,contrato_id,tipo,monto,cancelado_en').in('contrato_id', Object.keys(quien)).order('fecha', { ascending: false }).limit(40)) : [];
+  const prov = Object.fromEntries(provs.map((p) => [p.id, p.nombre])), concepto = Object.fromEntries(est.conceptos.map((c) => [c.id, c.nombre]));
+  const provDeCompra = Object.fromEntries(compras.map((c) => [c.compra_id, prov[c.proveedor_id]]));
+  const items = [
+    ...compras.map((c) => ({ f: c.fecha, t: 'Compra', d: (prov[c.proveedor_id] || 'Sin proveedor') + (c.folio ? ' · ' + c.folio : ''), v: dinero(c.comprometido), cl: 't4' })),
+    ...pagos.filter((p) => !p.cancelado_en).map((p) => ({ f: p.fecha, t: 'Pago proveedor', d: (provDeCompra[p.compra_id] || 'Proveedor') + ' · ' + (p.metodo || ''), v: dinero(p.monto), cl: 't1' })),
+    ...pagosMO.filter((p) => !p.cancelado_en).map((p) => ({ f: p.fecha, t: 'Pago persona', d: quien[p.contrato_id] + ' · ' + p.tipo, v: dinero(p.monto), cl: 't1' })),
+    ...prestamos.map((p) => ({ f: p.fecha, t: p.tipo === 'anticipo' ? 'Anticipo' : 'Préstamo', d: p.trabajador, v: dinero(p.monto), cl: 't2' })),
+    ...avances.filter((a) => !a.cancelado_en).map((a) => ({ f: a.fecha, t: 'Avance', d: (concepto[a.concepto_id] || 'Concepto') + (a.hecho ? ' · ' + a.hecho : ''), v: h('b', {}, n(a.avance) + '%'), cl: 't3' })),
+  ].sort((a, b) => String(b.f).localeCompare(String(a.f)));
+  const dias = [...new Set(items.map((i) => i.f))];
+  pintar('Pagos', est.proyecto.nombre, pestanasPagos('bitacora'),
+    items.length ? dias.map((d) => h('div', { class: 'c' }, h('h3', {}, fechaCorta(d)),
+      items.filter((i) => i.f === d).map((i) => h('div', { class: 'mov' }, h('span', {}, h('span', { class: 'tag ' + i.cl }, i.t), ' ', i.d), i.v))))
+      : h('div', { class: 'c mu' }, 'Todavía no hay movimientos.'));
 }
 
 // ───────── Avance de obra: calendario (plan vs real por concepto) ─────────
