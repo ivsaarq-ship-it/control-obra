@@ -9,7 +9,7 @@ window.__llamadas = [];
 window.__db = { empresas: [], proyectos: [], locales: [], cajas: [], proveedores: [], materiales: [], cambios: [], compra_lineas: [], conceptos_obra: [{ id: 'k1', proyecto_id: '*', nombre: 'Concreto', etapa: 'obra_negra', orden: 3 }], v_costo_etapa: [], v_costo_concepto: [],
   v_proyecto_finanzas: [], v_cajas_saldo: [], v_existencias: [], v_costo_local: [], v_compras_resumen: [],
   v_contratos_saldo: [], contratos_mano_obra: [], pagos_mano_obra: [], trabajadores: [], prestamos: [],
-  v_avance_concepto: [], v_avance_proyecto: [], avances_obra: [], presupuestos: [], partidas: [], v_partidas_detalle: [], generadores: [], insumos_apu: [], pagos: [], v_prestamos_saldo: [], fotos_obra: [], tareas_obra: [] };
+  v_avance_concepto: [], v_avance_proyecto: [], avances_obra: [], presupuestos: [], partidas: [], v_partidas_detalle: [], generadores: [], insumos_apu: [], pagos: [], v_prestamos_saldo: [], fotos_obra: [], tareas_obra: [], planos_obra: [] };
 window.__sesion = window.__sesionInicial;
 function consulta(tabla) {
   let filas = () => (window.__db[tabla] || []).slice(), filtros = [], unico = false, ins = null, upd = null;
@@ -36,6 +36,7 @@ window.supabase = { createClient: () => ({
           signInWithOtp: async () => ({ error: null }) },
   from: consulta,
   storage: { from: () => ({
+    createSignedUrl: async (ruta) => { window.__llamadas.push(['firmar', ruta]); return { data: { signedUrl: 'about:blank#' + ruta }, error: null }; },
     upload: async (ruta) => { window.__llamadas.push(['upload', ruta]); return { data: { path: ruta }, error: null }; },
     createSignedUrls: async (rutas) => ({ data: rutas.map(() => ({ signedUrl: 'data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACwAAAAAAQABAAACAkQBADs=' })), error: null }) }) },
   rpc: async (fn, args) => { window.__llamadas.push(['rpc', fn, args]); return { data: 'x', error: null }; },
@@ -119,7 +120,7 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   // Módulos: 4 rectángulos que se despliegan.
   ok(await p.locator('.mod summary').count() === 4, 'módulos: Control, Planeación, Documentación, Comunicación');
   await p.click('summary:has-text("Documentación")');
-  ok(await p.isVisible('text=Control de versiones · pronto'), 'módulo se despliega y marca lo pendiente como "pronto"');
+  ok(await p.isVisible('text=RFIs y cambios · pronto'), 'módulo se despliega y marca lo pendiente como "pronto"');
   // Corte del día y botón atrás.
   await p.evaluate(() => { window.__db.v_compras_resumen.push({ compra_id: 'c3', proyecto_id: window.__db.proyectos[0].id, proveedor_id: 'pv1', fecha: new Date().toLocaleDateString('en-CA'), comprometido: 800, pagado: 500, por_pagar: 300 }); });
   await p.click('nav >> text=Corte');
@@ -288,6 +289,21 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   await p.click('summary:has-text("Nueva tarea")'); await p.fill('input[placeholder="Qué hay que hacer o qué pasó"]', 'Comprar tinaco');
   await p.click('.per[open] button:has-text("Guardar")'); await p.waitForTimeout(300);
   ok(await p.evaluate(() => window.__llamadas.some((x) => x[0] === 'insert' && x[1] === 'tareas_obra' && x[2][0].titulo === 'Comprar tinaco' && x[2][0].prioridad === 'media')), 'tareas: nueva tarea con prioridad media por defecto');
+  // 6f. Planos con versiones.
+  await p.evaluate(() => { const pr = window.__db.proyectos[0];
+    window.__db.planos_obra.push({ id: 'pl2', proyecto_id: pr.id, nombre: 'Planta arquitectónica', disciplina: 'arquitectonico', version: 2, ruta: 'e/p/2.pdf', notas: 'se movió el baño', fecha: '2026-11-20' },
+      { id: 'pl1', proyecto_id: pr.id, nombre: 'Planta arquitectónica', disciplina: 'arquitectonico', version: 1, ruta: 'e/p/1.pdf', fecha: '2026-11-01' }); });
+  await p.evaluate(() => { window.open = (u) => { window.__abierto = u; }; });
+  await p.click('nav >> text=Inicio'); await p.click('summary:has-text("Documentación")'); await p.click('.mod button:has-text("Control de versiones")');
+  await p.waitForSelector('text=Planta arquitectónica');
+  ok(await p.locator('summary:has-text("Planta arquitectónica")').count() === 1 && await p.isVisible('text=v2 · 20/11 · se movió el baño'), 'planos: solo se ve la versión vigente (v2) con qué cambió');
+  await p.click('summary:has-text("Planta arquitectónica") button:has-text("Ver")'); await p.waitForTimeout(200);
+  ok((await p.evaluate(() => window.__abierto)).includes('e/p/2.pdf'), 'planos: Ver abre la versión vigente con enlace privado');
+  await p.setInputFiles('.c input[type=file]', { name: 'Planta arquitectónica.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') });
+  ok(await p.inputValue('input[placeholder^="Nombre (ej."]') === 'Planta arquitectónica', 'planos: el nombre se llena con el del archivo');
+  await p.click('button:has-text("Subir")'); await p.waitForTimeout(300);
+  const pl = await p.evaluate(() => ({ up: window.__llamadas.findLast((x) => x[0] === 'upload'), ins: window.__llamadas.find((x) => x[1] === 'planos_obra'), emp: window.__db.empresas[0].id }));
+  ok(pl.ins && pl.ins[2][0].nombre === 'Planta arquitectónica' && pl.ins[2][0].ruta === pl.up[1] && pl.up[1].startsWith(pl.emp + '/'), 'planos: sube el archivo a la carpeta de la empresa y registra la versión');
   await p.close();
 
   // 7. Voz: llena el borrador y NO guarda.

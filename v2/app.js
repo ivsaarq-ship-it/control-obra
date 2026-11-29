@@ -81,7 +81,7 @@ function menu() {
     h('button', { class: 'mic', title: 'Dictar compra', 'aria-label': 'Dictar compra', onclick: () => { est.dictar = true; ir('compra'); } }, ic('mic')),
     boton(['compra', 'Ticket']), boton(['corte', 'Corte']));
   const lado = [['inicio', 'Tablero', 'casa'], ['compra', 'Compras', 'ticket'], ['materiales', 'Materiales', 'mat'], ['pagos', 'Pagos a personas', 'pasar'], ['cajas', 'Cajas', 'caja'],
-    ['avance', 'Avance de obra', 'cal'], ['corte', 'Corte del día', 'tabla'], ['tareas', 'Tareas e incidencias', 'alerta'], ['proyectos', 'Proyectos', 'casa']];
+    ['avance', 'Avance de obra', 'cal'], ['corte', 'Corte del día', 'tabla'], ['tareas', 'Tareas e incidencias', 'alerta'], ['planos', 'Planos y documentos', 'tabla'], ['proyectos', 'Proyectos', 'casa']];
   document.getElementById('side').replaceChildren(h('div', { class: 'logo' }, 'Control de Obra'),
     ...lado.map(([v, t, i]) => h('button', { class: est.vista === v ? 'on' : '', onclick: () => ir(v) }, ic(i), t)));
 }
@@ -254,7 +254,7 @@ async function pantallaInicio() {
 const MODULOS = [
   ['Control', [['Presupuesto vs. gasto real', 'generadores'], ['Materiales y compras', 'materiales'], ['Mano de obra y estimaciones', 'pagos']]],
   ['Planeación', [['Cronograma de obra', 'avance'], ['Asignación de tareas', 'tareas'], ['Bitácora e incidencias', 'tareas'], ['Evidencia fotográfica', 'avance']]],
-  ['Documentación', [['Control de versiones', null], ['Anotaciones y visor', null], ['RFIs y cambios', null]]],
+  ['Documentación', [['Control de versiones', 'planos'], ['Anotaciones y visor', 'planos'], ['RFIs y cambios', null]]],
   ['Comunicación', [['Reportes automáticos', null], ['Canal con cliente', null], ['Sin conexión y permisos', null]]],
 ];
 
@@ -672,6 +672,56 @@ async function pantallaTareas() {
     lista.length ? lista.map(tarjeta) : h('div', { class: 'c mu' }, verHechas ? 'Nada terminado todavía.' : 'Sin pendientes.'));
 }
 
+// ───────── Documentación: planos y archivos con versiones ─────────
+const DISCIPLINAS = { arquitectonico: 'Arquitectónico', estructural: 'Estructural', instalaciones: 'Instalaciones', presupuesto: 'Presupuesto / generadores', contrato: 'Contratos', otro: 'Otros' };
+async function pantallaPlanos() {
+  const pid = est.proyecto.id;
+  const todos = (await q(sb.from('planos_obra').select('id,nombre,disciplina,version,ruta,archivo_nombre,notas,fecha,cancelado_en').eq('proyecto_id', pid).order('version', { ascending: false })))
+    .filter((x) => !x.cancelado_en);
+  const msg = h('p', { class: 'error' });
+  const hacer = (fn) => async (ev) => {
+    msg.textContent = ''; ev.target.disabled = true;
+    try { await fn(); avisar('Guardado'); pantallaPlanos(); } catch (e) { msg.textContent = mensaje(e); ev.target.disabled = false; }
+  };
+  const clave = (x) => x.nombre.trim().toLowerCase();
+  const vigentes = Object.values(todos.reduce((m, x) => { if (!m[clave(x)]) m[clave(x)] = x; return m; }, {}));
+  const abrir = (ruta) => async () => {
+    const { data, error } = await sb.storage.from('archivos').createSignedUrl(ruta, 600);
+    if (error || !data) return avisar('No se pudo abrir el archivo.');
+    window.open(data.signedUrl, '_blank', 'noopener');
+  };
+  const archivo = h('input', { type: 'file', accept: '.pdf,.dwg,.dxf,.xlsx,.xls,.csv,.doc,.docx,image/*' });
+  const nombres = h('datalist', { id: 'planos-nombres' }, vigentes.map((x) => h('option', { value: x.nombre })));
+  const nombre = h('input', { placeholder: 'Nombre (ej. Planta arquitectónica)', list: 'planos-nombres' });
+  archivo.onchange = () => { if (!nombre.value && archivo.files[0]) nombre.value = archivo.files[0].name.replace(/\.[^.]+$/, ''); };
+  const disc = h('select', {}, Object.entries(DISCIPLINAS).map(([v, t]) => h('option', { value: v }, t)));
+  const notas = h('input', { placeholder: 'Qué cambió (opcional)' });
+  const tarjeta = (x) => {
+    const historial = todos.filter((y) => clave(y) === clave(x));
+    return h('details', { class: 'per' },
+      h('summary', {}, h('span', { style: 'flex:1;min-width:0' }, h('b', {}, x.nombre), h('div', { class: 'mu' }, `v${x.version} · ${fechaCorta(x.fecha)}` + (x.notas ? ' · ' + x.notas : ''))),
+        h('button', { class: 'btn o2 chico', onclick: (e) => { e.preventDefault(); abrir(x.ruta)(); } }, 'Ver')),
+      h('div', { class: 'det' }, historial.map((y) => h('div', { class: 'mov' }, h('span', {}, `Versión ${y.version}`, h('div', { class: 'mu' }, fechaCorta(y.fecha) + (y.notas ? ' · ' + y.notas : '') + (y.archivo_nombre ? ' · ' + y.archivo_nombre : ''))),
+        h('button', { class: 'btn o2 chico', onclick: abrir(y.ruta) }, 'Ver')))));
+  };
+  pintar('Documentación y planos', est.proyecto.nombre,
+    h('div', { class: 'c', style: 'display:grid;gap:10px' }, h('div', { class: 'b' }, 'Subir plano o documento'),
+      h('p', { class: 'mu', style: 'margin:0' }, 'PDF, DWG, Excel o imagen. Si el nombre ya existe, se guarda como versión nueva.'),
+      archivo, nombre, nombres, h('label', {}, 'Tipo', disc), notas,
+      h('button', { class: 'btn', onclick: hacer(async () => {
+        const f = archivo.files[0];
+        if (!f) throw new Error('Elige el archivo.');
+        if (!nombre.value.trim()) throw new Error('Escribe el nombre.');
+        const id = uuid(), ruta = `${est.empresa.id}/${pid}/${id}-${f.name.replace(/[^\w.\-]+/g, '_')}`;
+        const { error } = await sb.storage.from('archivos').upload(ruta, f, { contentType: f.type || 'application/octet-stream', upsert: false });
+        if (error) throw error;
+        await q(sb.from('planos_obra').insert({ id, empresa_id: est.empresa.id, proyecto_id: pid, nombre: nombre.value.trim(), disciplina: disc.value, ruta,
+          archivo_nombre: f.name, notas: notas.value.trim() || null }));
+      }) }, 'Subir'), msg),
+    vigentes.length ? Object.keys(DISCIPLINAS).map((d) => { const xs = vigentes.filter((x) => x.disciplina === d); return xs.length ? [h('div', { class: 'sec' }, DISCIPLINAS[d]), xs.map(tarjeta)] : null; })
+      : h('div', { class: 'c mu' }, 'Todavía no hay planos ni documentos.'));
+}
+
 // Pantallas que todavía no existen: avisan en vez de fallar.
 const pantallaPronto = (titulo, texto) => async () => pintar(titulo, est.proyecto.nombre, h('div', { class: 'c' }, h('h3', {}, 'En construcción'), h('p', { class: 'mu' }, texto)));
 
@@ -932,7 +982,7 @@ async function pantallaProyectos() {
 }
 
 const PANTALLAS = { proyectos: pantallaProyectos, inicio: pantallaInicio, compra: pantallaCompra, materiales: pantallaMateriales, cajas: pantallaCajas,
-  corte: pantallaCorte, pagos: pantallaPagos, tareas: pantallaTareas,
+  corte: pantallaCorte, pagos: pantallaPagos, tareas: pantallaTareas, planos: pantallaPlanos,
   avance: pantallaAvance,
   generadores: pantallaGeneradores };
 
