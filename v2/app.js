@@ -162,7 +162,7 @@ async function pantallaInicio() {
     q(sb.from('proveedores').select('id,nombre').eq('empresa_id', est.empresa.id)),
     q(sb.from('v_costo_etapa').select('*').eq('proyecto_id', pid)),
     q(sb.from('v_costo_concepto').select('*').eq('proyecto_id', pid)),
-    q(sb.from('v_contratos_saldo').select('falta,finiquitado').eq('proyecto_id', pid)),
+    q(sb.from('v_contratos_saldo').select('falta,finiquitado').eq('proyecto_id', pid)).catch(() => []), // sin la 004 aplicada no truena
   ]);
   const faltaManoObra = personas.filter((p) => !p.finiquitado).reduce((s, p) => s + Math.max(0, n(p.falta)), 0);
   const lineas = compras.length ? await q(sb.from('compra_lineas').select('compra_id,descripcion,local_id').in('compra_id', compras.map((c) => c.compra_id))) : [];
@@ -260,7 +260,7 @@ async function pantallaCorte() {
   const dia = hoy();
   const [compras, personas] = await Promise.all([
     q(sb.from('v_compras_resumen').select('*').eq('proyecto_id', est.proyecto.id).eq('fecha', dia)),
-    q(sb.from('v_contratos_saldo').select('contrato_id,trabajador').eq('proyecto_id', est.proyecto.id)),
+    q(sb.from('v_contratos_saldo').select('contrato_id,trabajador').eq('proyecto_id', est.proyecto.id)).catch(() => []),
   ]);
   const quien = Object.fromEntries(personas.map((p) => [p.contrato_id, p.trabajador]));
   const pagosMO = personas.length ? (await q(sb.from('pagos_mano_obra').select('contrato_id,tipo,monto,cancelado_en').eq('fecha', dia).in('contrato_id', Object.keys(quien)))).filter((p) => !p.cancelado_en) : [];
