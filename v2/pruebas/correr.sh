@@ -14,6 +14,7 @@ psql -U postgres -d co_prueba -q -v ON_ERROR_STOP=1 -f pruebas/pruebas_006.sql
 psql -U postgres -d co_prueba -q -v ON_ERROR_STOP=1 -f pruebas/pruebas_007.sql
 psql -U postgres -d co_prueba -q -v ON_ERROR_STOP=1 -f pruebas/pruebas_008.sql
 psql -U postgres -d co_prueba -q -v ON_ERROR_STOP=1 -f pruebas/pruebas_009.sql
+psql -U postgres -d co_prueba -q -v ON_ERROR_STOP=1 -f pruebas/pruebas_012.sql
 # Correr las migraciones otra vez no debe romper nada.
 for f in sql/0*.sql; do psql -U postgres -d co_prueba -q -v ON_ERROR_STOP=1 -f "$f"; done
 echo "MIGRACIONES REPETIBLES OK"

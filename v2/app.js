@@ -81,7 +81,7 @@ function menu() {
     h('button', { class: 'mic', title: 'Dictar compra', 'aria-label': 'Dictar compra', onclick: () => { est.dictar = true; ir('compra'); } }, ic('mic')),
     boton(['compra', 'Ticket']), boton(['corte', 'Corte']));
   const lado = [['inicio', 'Tablero', 'casa'], ['compra', 'Compras', 'ticket'], ['materiales', 'Materiales', 'mat'], ['pagos', 'Pagos a personas', 'pasar'], ['cajas', 'Cajas', 'caja'],
-    ['calendario', 'Calendario de obra', 'cal'], ['avance', 'Avance de obra', 'cal'], ['corte', 'Corte del día', 'tabla'], ['tareas', 'Tareas e incidencias', 'alerta'], ['planos', 'Planos y documentos', 'tabla'], ['reporte', 'Reporte en PDF', 'tabla'], ['proyectos', 'Proyectos', 'casa']];
+    ['calendario', 'Calendario de obra', 'cal'], ['avance', 'Avance de obra', 'cal'], ['corte', 'Corte del día', 'tabla'], ['tareas', 'Tareas e incidencias', 'alerta'], ['planos', 'Planos y documentos', 'tabla'], ['tramites', 'Permisos y licencias', 'ok'], ['reporte', 'Reporte en PDF', 'tabla'], ['proyectos', 'Proyectos', 'casa']];
   document.getElementById('side').replaceChildren(h('div', { class: 'logo' }, 'Control de Obra'),
     ...lado.map(([v, t, i]) => h('button', { class: est.vista === v ? 'on' : '', onclick: () => ir(v) }, ic(i), t)));
 }
@@ -188,7 +188,7 @@ function tarjetaProveedores(provs) {
 // ───────── Inicio ─────────
 async function pantallaInicio() {
   const pid = est.proyecto.id;
-  const [fin, cajas, cambios, compras, provs, etapas, conceptos, personas, avProy] = await Promise.all([
+  const [fin, cajas, cambios, compras, provs, etapas, conceptos, personas, avProy, tramites] = await Promise.all([
     q(sb.from('v_proyecto_finanzas').select('*').eq('proyecto_id', pid).maybeSingle()),
     q(sb.from('v_cajas_saldo').select('*').eq('empresa_id', est.empresa.id)),
     q(sb.from('cambios').select('id,descripcion,importe,estado').eq('proyecto_id', pid).is('archivado_en', null).order('creado_en', { ascending: false }).limit(6)),
@@ -198,6 +198,7 @@ async function pantallaInicio() {
     q(sb.from('v_costo_concepto').select('*').eq('proyecto_id', pid)),
     q(sb.from('v_contratos_saldo').select('falta,finiquitado').eq('proyecto_id', pid)).catch(() => []), // sin la 004 aplicada no truena
     q(sb.from('v_avance_proyecto').select('avance_real').eq('proyecto_id', pid).maybeSingle()).catch(() => null), // sin la 005 tampoco
+    q(sb.from('tramites_obra').select('tipo,nombre,estado,fecha_vencimiento').eq('proyecto_id', pid).is('archivado_en', null)).catch(() => []),
   ]);
   const faltaManoObra = personas.filter((p) => !p.finiquitado).reduce((s, p) => s + Math.max(0, n(p.falta)), 0);
   const lineas = compras.length ? await q(sb.from('compra_lineas').select('compra_id,descripcion,local_id').in('compra_id', compras.map((c) => c.compra_id))) : [];
@@ -227,6 +228,8 @@ async function pantallaInicio() {
   const anticipos = compras.filter((c) => n(c.anticipo_sin_recibir) > 0);
   if (anticipos.length) alertas.push(['am', `${anticipos.length} anticipo(s) sin recibir`, dinero(anticipos.reduce((s, c) => s + n(c.anticipo_sin_recibir), 0)), 'inicio']);
   if (vigente > 0 && disponible < 0) alertas.push(['', 'Comprometido arriba del presupuesto', dinero(disponible), 'inicio']);
+  tramites.filter((t) => t.estado === 'aprobado' && t.fecha_vencimiento && t.fecha_vencimiento <= new Date(Date.now() + 30 * 864e5).toLocaleDateString('en-CA'))
+    .forEach((t) => alertas.push([t.fecha_vencimiento < hoy() ? '' : 'am', `${t.tipo === 'otro' ? t.nombre : (TRAMITES[t.tipo] || [''])[0]} ${t.fecha_vencimiento < hoy() ? 'vencido' : 'por vencer'}`, fechaCorta(t.fecha_vencimiento), 'tramites']));
 
   // Costo por metro cuadrado de construcción.
   const m2 = n(est.proyecto.m2_construccion);
@@ -291,7 +294,7 @@ async function pantallaInicio() {
 const MODULOS = [
   ['Control', [['Presupuesto vs. gasto real', 'generadores'], ['Materiales y compras', 'materiales'], ['Mano de obra y estimaciones', 'pagos']]],
   ['Planeación', [['Cronograma de obra', 'avance'], ['Asignación de tareas', 'tareas'], ['Bitácora e incidencias', 'tareas'], ['Evidencia fotográfica', 'avance']]],
-  ['Documentación', [['Control de versiones', 'planos'], ['Permisos y licencias', 'permisos'], ['Anotaciones y visor', 'planos'], ['RFIs y cambios', null]]],
+  ['Documentación', [['Control de versiones', 'planos'], ['Permisos y licencias', 'tramites'], ['Anotaciones y visor', 'planos'], ['RFIs y cambios', null]]],
   ['Comunicación', [['Reporte en PDF', 'reporte'], ['Canal con cliente', null], ['Sin conexión y permisos', null]]],
 ];
 
@@ -946,6 +949,88 @@ async function pantallaCalendario() {
     vista === 'programa' ? null : delDia.length ? Object.keys(TIPOS_EV).map(bloque) : h('div', { class: 'c mu' }, 'Ese día no hay registros.'));
 }
 
+// ───────── Permisos y licencias (trámites de gobierno) ─────────
+const TRAMITES = {
+  licencia: ['Licencia de construcción', 'Desarrollo Urbano municipal'], alineamiento: ['Alineamiento y número oficial', 'Desarrollo Urbano municipal'],
+  uso_suelo: ['Uso de suelo', 'Desarrollo Urbano municipal'], dro: ['DRO / perito responsable', 'Colegio o municipio'],
+  cfe: ['CFE provisional de obra', 'CFE'], agua: ['Toma de agua', 'Organismo de agua municipal'], drenaje: ['Drenaje / descarga', 'Organismo de agua municipal'],
+  sindicato: ['Sindicato (convenio de obra)', 'Sindicato de la construcción'], imss: ['IMSS (registro de obra SIROC)', 'IMSS'],
+  proteccion_civil: ['Protección civil', 'Protección Civil municipal'], demolicion: ['Permiso de demolición', 'Desarrollo Urbano municipal'],
+  terminacion: ['Aviso de terminación de obra', 'Desarrollo Urbano municipal'],
+};
+const ESTADOS_TR = { pendiente: ['Pendiente', 't2'], en_tramite: ['En trámite', 't4'], aprobado: ['Aprobado', 't1'], vencido: ['Vencido', 't3'], no_aplica: ['No aplica', ''] };
+async function pantallaTramites() {
+  const pid = est.proyecto.id;
+  const [trs, docsR] = await Promise.all([
+    q(sb.from('tramites_obra').select('*').eq('proyecto_id', pid).is('archivado_en', null)),
+    q(sb.from('planos_obra').select('id,nombre,ruta,archivo_nombre,fecha,tramite_id,cancelado_en').eq('proyecto_id', pid).eq('disciplina', 'permiso')).catch(() => []),
+  ]);
+  const docs = docsR.filter((d) => !d.cancelado_en && d.tramite_id);
+  const msg = h('p', { class: 'error' });
+  const hacer = (fn) => async (ev) => { msg.textContent = ''; ev.target.disabled = true;
+    try { await fn(); avisar('Guardado'); pantallaTramites(); } catch (e) { msg.textContent = mensaje(e); ev.target.disabled = false; } };
+  const enDias = (f) => f ? Math.round((new Date(f + 'T12:00:00') - new Date(hoy() + 'T12:00:00')) / 864e5) : null;
+  const estadoReal = (t) => t && t.estado === 'aprobado' && t.fecha_vencimiento && enDias(t.fecha_vencimiento) < 0 ? 'vencido' : (t ? t.estado : 'pendiente');
+  const abrir = (ruta) => async () => { const { data } = await sb.storage.from('archivos').createSignedUrl(ruta, 600); if (data) window.open(data.signedUrl, '_blank', 'noopener'); };
+  const subirDoc = async (archivo, t, nombre) => {
+    const id = uuid(), ruta = `${est.empresa.id}/${pid}/${id}-${(archivo.name || 'foto.jpg').replace(/[^\w.\-]+/g, '_')}`;
+    const cuerpo = archivo.type && archivo.type.startsWith('image/') ? await reducirImagen(archivo) : archivo;
+    const { error } = await sb.storage.from('archivos').upload(ruta, cuerpo, { contentType: archivo.type || 'application/octet-stream', upsert: false });
+    if (error) throw error;
+    await q(sb.from('planos_obra').insert({ id, empresa_id: est.empresa.id, proyecto_id: pid, nombre, disciplina: 'permiso', ruta, archivo_nombre: archivo.name || null, tramite_id: t }));
+  };
+  const tarjeta = ([clave, [nombre, depDef]], t) => {
+    const e = estadoReal(t), dias = t && t.fecha_vencimiento ? enDias(t.fecha_vencimiento) : null, misDocs = t ? docs.filter((d) => d.tramite_id === t.id) : [];
+    const sel = h('select', {}, Object.entries(ESTADOS_TR).map(([v, [txt]]) => h('option', { value: v, selected: (t ? t.estado : 'pendiente') === v }, txt)));
+    const dep = h('input', { value: (t && t.dependencia) || depDef, placeholder: 'Dependencia' }), folio = h('input', { value: (t && t.folio) || '', placeholder: 'Folio o número' });
+    const fT = h('input', { type: 'date', value: (t && t.fecha_tramite) || '' }), fV = h('input', { type: 'date', value: (t && t.fecha_vencimiento) || '' });
+    const costo = h('input', { type: 'number', step: 'any', inputmode: 'decimal', value: t && t.costo != null ? t.costo : '', placeholder: 'Costo $' });
+    const gestor = h('input', { value: (t && t.gestor) || '', placeholder: 'Quién lo tramita' }), notas = h('input', { value: (t && t.notas) || '', placeholder: 'Notas' });
+    const foto = selectorFoto('Foto del documento'), arch = h('input', { type: 'file', accept: '.pdf,image/*' });
+    const titulo = clave === 'otro' ? (t && t.nombre) || 'Otro' : nombre;
+    const datos = () => ({ estado: sel.value, dependencia: dep.value.trim() || null, folio: folio.value.trim() || null, fecha_tramite: fT.value || null,
+      fecha_vencimiento: fV.value || null, costo: costo.value === '' ? null : n(costo.value), gestor: gestor.value.trim() || null, notas: notas.value.trim() || null });
+    return h('details', { class: 'per' },
+      h('summary', {}, h('span', { style: 'flex:1;min-width:0' }, h('b', {}, titulo),
+        h('div', { class: 'mu' }, [t && t.folio ? 'Folio ' + t.folio : null, dias != null ? (dias < 0 ? `venció hace ${-dias} día(s)` : `vence en ${dias} día(s)`) : null, misDocs.length ? `${misDocs.length} archivo(s)` : null].filter(Boolean).join(' · ') || 'Sin datos')),
+        h('span', { class: 'tag ' + ESTADOS_TR[e][1] }, ESTADOS_TR[e][0])),
+      h('div', { class: 'det' },
+        h('div', { class: 'grid2' }, h('label', {}, 'Estado', sel), h('label', {}, 'Costo', costo)), dep, folio,
+        h('div', { class: 'grid2' }, h('label', {}, 'Fecha de trámite', fT), h('label', {}, 'Vence', fV)), gestor, notas,
+        h('button', { class: 'btn', onclick: hacer(async () => {
+          if (t) await q(sb.from('tramites_obra').update(datos()).eq('id', t.id));
+          else await q(sb.from('tramites_obra').insert({ id: uuid(), empresa_id: est.empresa.id, proyecto_id: pid, tipo: clave, ...datos() }));
+        }) }, 'Guardar datos'),
+        t ? [h('div', { class: 'b' }, 'Documentos y fotos'),
+          misDocs.length ? misDocs.map((d) => h('div', { class: 'mov' }, h('span', {}, d.archivo_nombre || d.nombre, h('div', { class: 'mu' }, fechaCorta(d.fecha))), h('button', { class: 'btn o2 chico', onclick: abrir(d.ruta) }, 'Ver')))
+            : h('p', { class: 'mu', style: 'margin:0' }, 'Sin documentos todavía.'),
+          foto.nodo, h('label', {}, 'O sube un PDF', arch),
+          h('button', { class: 'btn o2', onclick: hacer(async () => {
+            const a = foto.archivo() || arch.files[0];
+            if (!a) throw new Error('Toma una foto o elige un archivo.');
+            await subirDoc(a, t.id, titulo);
+          }) }, 'Subir documento')] : h('p', { class: 'mu', style: 'margin:0' }, 'Guarda los datos para poder subir fotos y documentos.')));
+  };
+  const lista = Object.entries(TRAMITES).map((par) => [par, trs.find((t) => t.tipo === par[0])]);
+  const otros = trs.filter((t) => t.tipo === 'otro');
+  const cuenta = (e) => lista.filter(([, t]) => estadoReal(t) === e).length + otros.filter((t) => estadoReal(t) === e).length;
+  const porVencer = trs.filter((t) => t.estado === 'aprobado' && t.fecha_vencimiento && enDias(t.fecha_vencimiento) >= 0 && enDias(t.fecha_vencimiento) <= 30);
+  const nuevoOtro = h('input', { placeholder: 'Nombre del trámite (ej. permiso de vecinos)' });
+  pintar('Permisos y licencias', est.proyecto.nombre,
+    h('div', { class: 'kpis' },
+      h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Aprobados'), h('div', { class: 'v verde' }, String(cuenta('aprobado')))),
+      h('div', { class: 'kpi' }, h('div', { class: 't' }, 'En trámite'), h('div', { class: 'v' }, String(cuenta('en_tramite')))),
+      h('div', { class: 'kpi rojo' }, h('div', { class: 't' }, 'Pendientes o vencidos'), h('div', { class: 'v' }, String(cuenta('pendiente') + cuenta('vencido'))))),
+    porVencer.map((t) => h('div', { class: 'al am' }, ic('alerta'), `${(TRAMITES[t.tipo] || [t.nombre])[0]} vence en ${enDias(t.fecha_vencimiento)} día(s)`)),
+    lista.map(([par, t]) => tarjeta(par, t)), otros.map((t) => tarjeta(['otro', ['Otro', '']], t)),
+    h('details', { class: 'per' }, h('summary', {}, h('b', { style: 'color:var(--nar)' }, '+ Otro trámite')),
+      h('div', { class: 'det' }, nuevoOtro, h('button', { class: 'btn', onclick: hacer(async () => {
+        if (!nuevoOtro.value.trim()) throw new Error('Escribe el nombre.');
+        await q(sb.from('tramites_obra').insert({ id: uuid(), empresa_id: est.empresa.id, proyecto_id: pid, tipo: 'otro', nombre: nuevoOtro.value.trim() }));
+      }) }, 'Agregar'))),
+    msg);
+}
+
 // Pantallas que todavía no existen: avisan en vez de fallar.
 const pantallaPronto = (titulo, texto) => async () => pintar(titulo, est.proyecto.nombre, h('div', { class: 'c' }, h('h3', {}, 'En construcción'), h('p', { class: 'mu' }, texto)));
 
@@ -1207,7 +1292,7 @@ async function pantallaProyectos() {
 }
 
 const PANTALLAS = { proyectos: pantallaProyectos, inicio: pantallaInicio, compra: pantallaCompra, materiales: pantallaMateriales, cajas: pantallaCajas,
-  corte: pantallaCorte, pagos: pantallaPagos, tareas: pantallaTareas, planos: pantallaPlanos, reporte: pantallaReporte, calendario: pantallaCalendario, permisos: () => { est.discInicial = 'permiso'; return pantallaPlanos(); },
+  corte: pantallaCorte, pagos: pantallaPagos, tareas: pantallaTareas, planos: pantallaPlanos, reporte: pantallaReporte, calendario: pantallaCalendario, permisos: () => { est.discInicial = 'permiso'; return pantallaPlanos(); }, tramites: pantallaTramites,
   avance: pantallaAvance,
   generadores: pantallaGeneradores };
 

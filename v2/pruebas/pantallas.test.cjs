@@ -9,7 +9,7 @@ window.__llamadas = [];
 window.__db = { empresas: [], proyectos: [], locales: [], cajas: [], proveedores: [], materiales: [], cambios: [], compra_lineas: [], conceptos_obra: [{ id: 'k1', proyecto_id: '*', nombre: 'Concreto', etapa: 'obra_negra', orden: 3 }], v_costo_etapa: [], v_costo_concepto: [],
   v_proyecto_finanzas: [], v_cajas_saldo: [], v_existencias: [], v_costo_local: [], v_compras_resumen: [],
   v_contratos_saldo: [], contratos_mano_obra: [], pagos_mano_obra: [], trabajadores: [], prestamos: [],
-  v_avance_concepto: [], v_avance_proyecto: [], avances_obra: [], presupuestos: [], partidas: [], v_partidas_detalle: [], generadores: [], insumos_apu: [], pagos: [], v_prestamos_saldo: [], fotos_obra: [], tareas_obra: [], planos_obra: [] };
+  v_avance_concepto: [], v_avance_proyecto: [], avances_obra: [], presupuestos: [], partidas: [], v_partidas_detalle: [], generadores: [], insumos_apu: [], pagos: [], v_prestamos_saldo: [], fotos_obra: [], tareas_obra: [], planos_obra: [], tramites_obra: [] };
 window.__sesion = window.__sesionInicial;
 function consulta(tabla) {
   let filas = () => (window.__db[tabla] || []).slice(), filtros = [], unico = false, ins = null, upd = null;
@@ -333,9 +333,20 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   await p.click('summary:has-text("Herrería")'); await p.fill('.per[open] input[placeholder="Nombre del proveedor"]', 'Herrería López'); await p.click('.per[open] button:has-text("+ Agregar en Herrería")');
   await p.waitForTimeout(300);
   ok(await p.evaluate(() => window.__llamadas.some((x) => x[0] === 'insert' && x[1] === 'proveedores' && x[2][0].giro === 'herreria' && x[2][0].nombre === 'Herrería López')), 'inicio: agregar proveedor queda en su oficio');
+  await p.evaluate(() => { window.__db.tramites_obra.push({ id: 'tr1', proyecto_id: window.__db.proyectos[0].id, tipo: 'licencia', estado: 'aprobado', folio: 'LC-123',
+    fecha_vencimiento: new Date(Date.now() + 10 * 864e5).toLocaleDateString('en-CA'), archivado_en: null }); });
+  await p.click('nav >> text=Corte'); await p.click('nav >> text=Inicio'); await p.waitForSelector('#app >> text=Calendario de obra');
+  ok(await p.isVisible('text=Licencia de construcción por vencer'), 'inicio: avisa licencia por vencer');
   await p.click('summary:has-text("Documentación")'); await p.click('.mod button:has-text("Permisos y licencias")');
-  await p.waitForSelector('text=Subir plano o documento');
-  ok(await p.evaluate(() => [...document.querySelectorAll('select')].some((s) => s.value === 'permiso')), 'documentación: permisos y licencias abre con ese tipo elegido');
+  await p.waitForSelector('summary:has-text("CFE provisional de obra")');
+  ok(await p.isVisible('summary:has-text("Sindicato")') && await p.isVisible('summary:has-text("IMSS")') && await p.isVisible('text=Folio LC-123 · vence en 10 día(s)'), 'permisos: lista de trámites (CFE, agua, sindicato, IMSS...) con folio y vencimiento');
+  await p.click('summary:has-text("CFE provisional de obra")'); await p.locator('.per[open] input[placeholder="Folio o número"]').fill('CFE-77');
+  await p.locator('.per[open] button:has-text("Guardar datos")').click(); await p.waitForTimeout(300);
+  ok(await p.evaluate(() => window.__llamadas.some((x) => x[0] === 'insert' && x[1] === 'tramites_obra' && x[2][0].tipo === 'cfe' && x[2][0].folio === 'CFE-77' && x[2][0].dependencia === 'CFE')), 'permisos: guardar CFE con folio y dependencia');
+  await p.click('summary:has-text("Licencia de construcción")');
+  await p.setInputFiles('.per[open] input[data-foto=camara]', { name: 'lic.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64') });
+  await p.locator('.per[open] button:has-text("Subir documento")').click(); await p.waitForTimeout(500);
+  ok(await p.evaluate(() => window.__llamadas.some((x) => x[0] === 'insert' && x[1] === 'planos_obra' && x[2][0].tramite_id === 'tr1' && x[2][0].disciplina === 'permiso')), 'permisos: foto del permiso ligada al trámite');
 
   // 6g. Reporte en PDF.
   await p.evaluate(() => { window.print = () => { window.__impreso = true; }; });
