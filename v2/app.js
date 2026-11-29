@@ -182,7 +182,12 @@ function tarjetaProveedores(provs) {
           await q(sb.from('proveedores').insert({ id: uuid(), empresa_id: est.empresa.id, nombre: nom.value.trim(), telefono: tel.value.trim() || null, giro: g }));
         }) }, `+ Agregar en ${GIROS[g]}`)));
   };
-  return h('div', { class: 'c', style: 'display:grid;gap:8px' }, h('h3', { style: 'margin:0' }, 'Proveedores'), h('div', { class: 'giros' }, Object.keys(GIROS).map(grupo)), msg);
+  const caja = h('details', { class: 'per proveedores', open: est.provAbierto || false },
+    h('summary', {}, h('span', { style: 'flex:1' }, h('b', {}, 'Proveedores'),
+      h('div', { class: 'mu' }, `${provs.length} registrado(s) · por oficio: concreto, herrería, carpintería…`))),
+    h('div', { class: 'det' }, h('div', { class: 'giros' }, Object.keys(GIROS).map(grupo)), msg));
+  caja.addEventListener('toggle', () => { est.provAbierto = caja.open; });
+  return caja;
 }
 
 // ───────── Personal: asistencia de la semana (lunes a sábado), raya, préstamos y lo que falta pagar ─────────
