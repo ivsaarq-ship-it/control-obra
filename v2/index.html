@@ -106,10 +106,12 @@ nav#nav .mic svg { width:26px; height:26px; }
 table.raya th.c, table.raya td.c { text-align:center; padding:4px 2px; } table.raya th.hoy { color:var(--nar); }
 .marca { width:34px; height:34px; border-radius:8px; border:1px solid var(--borde); background:var(--tarjeta); color:var(--mu); font:700 15px system-ui; cursor:pointer; }
 .marca.m1 { background:#e3f6ea; color:var(--verde); border-color:var(--verde); } .marca.m05 { background:#fff1dc; color:#a75b00; border-color:var(--nar); } .marca.m0 { background:#fde2e2; color:var(--rojo); border-color:var(--rojo); }
+.giros { display:grid; grid-template-columns:1fr 1fr; gap:8px; align-items:start; } .giros > .per[open] { grid-column:1 / -1; }
+.giros > .per > summary { padding:10px 12px; }
 .pestanas { display:flex; gap:6px; overflow-x:auto; }
 .pestanas button { flex:none; border:1px solid var(--borde); background:var(--tarjeta); color:var(--texto); border-radius:999px; padding:8px 14px; font:inherit; font-size:13px; }
 .pestanas button.on { background:var(--azul); border-color:var(--azul); color:#fff; font-weight:700; }
-.medidas { display:grid; grid-template-columns:2fr repeat(4,1fr); gap:6px; } .medidas input { padding:9px 6px; min-width:0; }
+.medidas { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; } .medidas input { padding:9px 6px; min-width:0; } .medidas input:first-child { grid-column:1 / -1; }
 .gantt i { position:absolute; left:0; top:0; bottom:0; border-radius:4px; } .gantt .plan { background:var(--borde); } .gantt .real { background:var(--verde); }
 .per { background:var(--tarjeta); border:1px solid var(--borde); border-radius:12px; box-shadow:0 1px 4px #0001; overflow:hidden; }
 .per summary { list-style:none; cursor:pointer; padding:12px 14px; display:flex; justify-content:space-between; align-items:center; gap:10px; }

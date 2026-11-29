@@ -182,7 +182,7 @@ function tarjetaProveedores(provs) {
           await q(sb.from('proveedores').insert({ id: uuid(), empresa_id: est.empresa.id, nombre: nom.value.trim(), telefono: tel.value.trim() || null, giro: g }));
         }) }, `+ Agregar en ${GIROS[g]}`)));
   };
-  return h('div', { class: 'c', style: 'display:grid;gap:8px' }, h('h3', { style: 'margin:0' }, 'Proveedores'), Object.keys(GIROS).map(grupo), msg);
+  return h('div', { class: 'c', style: 'display:grid;gap:8px' }, h('h3', { style: 'margin:0' }, 'Proveedores'), h('div', { class: 'giros' }, Object.keys(GIROS).map(grupo)), msg);
 }
 
 // ───────── Personal: asistencia de la semana (lunes a sábado), raya, préstamos y lo que falta pagar ─────────
@@ -365,7 +365,7 @@ async function pantallaInicio() {
       kpiAvance,
       h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Costo por m²'), h('div', { class: 'v' }, m2 > 0 ? dinero(n(f.comprometido) / m2) : '—'),
         h('div', { class: 't' }, m2 > 0 ? 'se actualiza con cada compra' : 'captura m² en Proyectos')),
-      kpi('Por pagar', n(f.por_pagar) + faltaManoObra, faltaManoObra > 0 ? `compras ${fmt(f.por_pagar)} + mano de obra ${fmt(faltaManoObra)}` : n(f.por_pagar) < 0 ? 'Pagaste de más' : `${porPagar.length} compra(s)`,
+      kpi('Por pagar', n(f.por_pagar) + faltaManoObra, faltaManoObra > 0 ? 'compras + mano de obra' : n(f.por_pagar) < 0 ? 'Pagaste de más' : `${porPagar.length} compra(s)`,
         n(f.por_pagar) + faltaManoObra > 0 ? 'rojo' : ''),
       kpi('Disponible del presupuesto', disponible, disponible < 0 ? 'Te pasaste' : 'Presupuesto − comprometido', 'solo-pc')),
     h('button', { class: 'btn', onclick: () => ir('calendario') }, ic('cal'), 'Calendario de obra'),
@@ -567,7 +567,7 @@ async function pantallaBitacora() {
     ...pagosMO.filter((p) => !p.cancelado_en).map((p) => ({ f: p.fecha, t: 'Pago persona', d: quien[p.contrato_id] + ' · ' + p.tipo, v: dinero(p.monto), cl: 't1' })),
     ...prestamos.map((p) => ({ f: p.fecha, t: p.tipo === 'anticipo' ? 'Anticipo' : 'Préstamo', d: p.trabajador, v: dinero(p.monto), cl: 't2' })),
     ...avances.filter((a) => !a.cancelado_en).map((a) => ({ f: a.fecha, t: 'Avance', d: (concepto[a.concepto_id] || 'Concepto') + (a.hecho ? ' · ' + a.hecho : ''), v: h('b', {}, n(a.avance) + '%'), cl: 't3' })),
-  ].sort((a, b) => String(b.f).localeCompare(String(a.f)));
+  ].filter((i) => i.f).sort((a, b) => String(b.f).localeCompare(String(a.f)));
   const dias = [...new Set(items.map((i) => i.f))];
   pintar('Pagos', est.proyecto.nombre, pestanasPagos('bitacora'),
     items.length ? dias.map((d) => h('div', { class: 'c' }, h('h3', {}, fechaCorta(d)),
@@ -575,6 +575,13 @@ async function pantallaBitacora() {
       : h('div', { class: 'c mu' }, 'Todavía no hay movimientos.'));
 }
 
+// Archivo: botón en español con el nombre del elegido (el control del navegador sale en inglés).
+function selectorArchivo(accept, texto) {
+  const inp = h('input', { type: 'file', accept, hidden: true, 'data-archivo': '1' }), nombre = h('span', { class: 'mu' }, 'Ningún archivo');
+  inp.onchange = () => { nombre.textContent = inp.files[0] ? inp.files[0].name : 'Ningún archivo'; if (inp.alCambiar) inp.alCambiar(); };
+  const nodo = h('div', { class: 'row', style: 'justify-content:flex-start' }, h('button', { type: 'button', class: 'btn o2 chico', onclick: () => inp.click() }, texto), nombre, inp);
+  return { nodo, inp, archivo: () => inp.files[0] || null };
+}
 // Foto: tomarla con la cámara o elegirla de la galería del celular.
 function selectorFoto(titulo) {
   const cam = h('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true, 'data-foto': 'camara' });
@@ -717,7 +724,7 @@ async function pantallaGeneradores() {
 
   const tarjeta = (p) => {
     const g = gens.filter((x) => x.partida_id === p.partida_id), a = insumos.filter((x) => x.partida_id === p.partida_id);
-    const gDesc = h('input', { placeholder: 'Eje o tramo' }), gPz = num('Piezas', 1), gL = num('Largo'), gA = num('Ancho'), gH = num('Alto');
+    const gDesc = h('input', { placeholder: 'Eje o tramo (ej. Eje A, 1-3)' }), gPz = num('Pzas', 1), gL = num('Largo'), gA = num('Ancho'), gH = num('Alto');
     const iTipo = h('select', {}, Object.entries(TIPOS_APU).map(([v, t]) => h('option', { value: v }, t)));
     const iDesc = h('input', { placeholder: 'Insumo (ej. Block 15 cm)' }), iU = h('input', { placeholder: 'Unidad' }), iC = num('Cantidad por unidad'), iP = num('Precio');
     const cant = num('Cantidad', p.cantidad), pu = num('Precio unitario', p.precio_unitario);
@@ -746,7 +753,7 @@ async function pantallaGeneradores() {
           : h('p', { class: 'mu' }, 'Sin insumos todavía.'),
         h('div', { class: 'mov' }, h('b', {}, `Precio por ${p.unidad || 'unidad'}`), h('b', {}, fmt(p.pu_apu),
           p.mano_obra ? h('div', { class: 'mu' }, `material ${fmt(p.materiales)} · mano de obra ${fmt(p.mano_obra)}`) : null)),
-        editable ? [h('div', { class: 'grid2' }, h('label', {}, 'Tipo', iTipo), iU), iDesc, h('div', { class: 'grid2' }, iC, iP),
+        editable ? [h('div', { class: 'grid2' }, h('label', {}, 'Tipo', iTipo), h('label', {}, 'Unidad', iU)), iDesc, h('div', { class: 'grid2' }, h('label', {}, 'Cantidad por unidad', iC), h('label', {}, 'Precio', iP)),
           h('button', { class: 'btn o2', onclick: hacer(async () => {
             if (!iDesc.value.trim()) throw new Error('Escribe el insumo.');
             await q(sb.from('insumos_apu').insert({ id: uuid(), empresa_id: est.empresa.id, partida_id: p.partida_id, tipo: iTipo.value, descripcion: iDesc.value.trim(),
@@ -848,10 +855,10 @@ async function pantallaPlanos() {
     if (error || !data) return avisar('No se pudo abrir el archivo.');
     window.open(data.signedUrl, '_blank', 'noopener');
   };
-  const archivo = h('input', { type: 'file', accept: '.pdf,.dwg,.dxf,.xlsx,.xls,.csv,.doc,.docx,image/*' });
+  const selArch = selectorArchivo('.pdf,.dwg,.dxf,.xlsx,.xls,.csv,.doc,.docx,image/*', 'Elegir archivo'), archivo = selArch.inp;
   const nombres = h('datalist', { id: 'planos-nombres' }, vigentes.map((x) => h('option', { value: x.nombre })));
   const nombre = h('input', { placeholder: 'Nombre (ej. Planta arquitectónica)', list: 'planos-nombres' });
-  archivo.onchange = () => { if (!nombre.value && archivo.files[0]) nombre.value = archivo.files[0].name.replace(/\.[^.]+$/, ''); };
+  archivo.alCambiar = () => { if (!nombre.value && archivo.files[0]) nombre.value = archivo.files[0].name.replace(/\.[^.]+$/, ''); };
   const disc = h('select', {}, Object.entries(DISCIPLINAS).map(([v, t]) => h('option', { value: v, selected: v === est.discInicial }, t)));
   est.discInicial = null;
   const notas = h('input', { placeholder: 'Qué cambió (opcional)' });
@@ -866,7 +873,7 @@ async function pantallaPlanos() {
   pintar('Documentación y planos', est.proyecto.nombre,
     h('div', { class: 'c', style: 'display:grid;gap:10px' }, h('div', { class: 'b' }, 'Subir plano o documento'),
       h('p', { class: 'mu', style: 'margin:0' }, 'PDF, DWG, Excel o imagen. Si el nombre ya existe, se guarda como versión nueva.'),
-      archivo, nombre, nombres, h('label', {}, 'Tipo', disc), notas,
+      selArch.nodo, nombre, nombres, h('label', {}, 'Tipo', disc), notas,
       h('button', { class: 'btn', onclick: hacer(async () => {
         const f = archivo.files[0];
         if (!f) throw new Error('Elige el archivo.');
@@ -1041,7 +1048,7 @@ async function pantallaCalendario() {
   pintar('Calendario de obra', est.proyecto.nombre,
     h('div', { class: 'pestanas' }, vistaBtn('dia', 'Día'), vistaBtn('semana', 'Semana'), vistaBtn('mes', 'Mes'), vistaBtn('anio', 'Año'), vistaBtn('programa', 'Programa')),
     h('div', { class: 'c' },
-      h('div', { class: 'row', style: 'margin-bottom:8px' }, h('button', { class: 'btn o2 chico', 'aria-label': 'Anterior', onclick: () => mover(-1) }, '‹'),
+      vista === 'programa' ? h('div', { class: 'b', style: 'margin-bottom:8px' }, titulo) : h('div', { class: 'row', style: 'margin-bottom:8px' }, h('button', { class: 'btn o2 chico', 'aria-label': 'Anterior', onclick: () => mover(-1) }, '‹'),
         h('b', { style: 'text-transform:capitalize' }, titulo), h('button', { class: 'btn o2 chico', 'aria-label': 'Siguiente', onclick: () => mover(1) }, '›')),
       cuerpo,
       h('div', { class: 'leyenda', style: 'flex-wrap:wrap' }, Object.entries(TIPOS_EV).map(([t, txt]) => h('span', {}, h('i', { class: 'p-' + t, style: 'border-radius:50%' }), txt)))),
@@ -1086,7 +1093,7 @@ async function pantallaTramites() {
     const fT = h('input', { type: 'date', value: (t && t.fecha_tramite) || '' }), fV = h('input', { type: 'date', value: (t && t.fecha_vencimiento) || '' });
     const costo = h('input', { type: 'number', step: 'any', inputmode: 'decimal', value: t && t.costo != null ? t.costo : '', placeholder: 'Costo $' });
     const gestor = h('input', { value: (t && t.gestor) || '', placeholder: 'Quién lo tramita' }), notas = h('input', { value: (t && t.notas) || '', placeholder: 'Notas' });
-    const foto = selectorFoto('Foto del documento'), arch = h('input', { type: 'file', accept: '.pdf,image/*' });
+    const foto = selectorFoto('Foto del documento'), selPdf = selectorArchivo('.pdf,image/*', 'Elegir PDF'), arch = selPdf.inp;
     const titulo = clave === 'otro' ? (t && t.nombre) || 'Otro' : nombre;
     const datos = () => ({ estado: sel.value, dependencia: dep.value.trim() || null, folio: folio.value.trim() || null, fecha_tramite: fT.value || null,
       fecha_vencimiento: fV.value || null, costo: costo.value === '' ? null : n(costo.value), gestor: gestor.value.trim() || null, notas: notas.value.trim() || null });
@@ -1104,7 +1111,7 @@ async function pantallaTramites() {
         t ? [h('div', { class: 'b' }, 'Documentos y fotos'),
           misDocs.length ? misDocs.map((d) => h('div', { class: 'mov' }, h('span', {}, d.archivo_nombre || d.nombre, h('div', { class: 'mu' }, fechaCorta(d.fecha))), h('button', { class: 'btn o2 chico', onclick: abrir(d.ruta) }, 'Ver')))
             : h('p', { class: 'mu', style: 'margin:0' }, 'Sin documentos todavía.'),
-          foto.nodo, h('label', {}, 'O sube un PDF', arch),
+          foto.nodo, h('div', { class: 'mu' }, 'O sube un PDF'), selPdf.nodo,
           h('button', { class: 'btn o2', onclick: hacer(async () => {
             const a = foto.archivo() || arch.files[0];
             if (!a) throw new Error('Toma una foto o elige un archivo.');
