@@ -7,6 +7,7 @@ create table if not exists fotos_obra (
   proyecto_id uuid not null,
   tipo text not null default 'avance' check (tipo in ('avance', 'ticket', 'incidencia')),
   concepto_id uuid,
+  compra_id uuid,                               -- foto del ticket de esa compra
   ruta text not null check (trim(ruta) <> ''),  -- ruta dentro del bucket "fotos": <empresa>/<proyecto>/<id>.jpg
   nota text,
   fecha date not null default current_date,
@@ -16,8 +17,10 @@ create table if not exists fotos_obra (
   creado_en timestamptz not null default now(),
   creado_por uuid default auth.uid(),
   foreign key (proyecto_id, empresa_id) references proyectos (id, empresa_id) on delete restrict,
-  foreign key (concepto_id, empresa_id) references conceptos_obra (id, empresa_id) on delete restrict
+  foreign key (concepto_id, empresa_id) references conceptos_obra (id, empresa_id) on delete restrict,
+  foreign key (compra_id, empresa_id) references compras (id, empresa_id) on delete restrict
 );
+alter table fotos_obra add column if not exists compra_id uuid;
 create index if not exists i_fotos_obra_proyecto on fotos_obra (proyecto_id, fecha);
 
 -- La ruta debe empezar con la empresa dueña (así Storage solo deja verla a sus miembros).

@@ -444,11 +444,11 @@ async function reducirImagen(archivo, max = 1600) {
   c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
   return new Promise((ok) => c.toBlob((b) => ok(b || archivo), 'image/jpeg', 0.8));
 }
-async function subirFoto(archivo, tipo, conceptoId, nota) {
+async function subirFoto(archivo, tipo, conceptoId, nota, compraId) {
   const id = uuid(), ruta = `${est.empresa.id}/${est.proyecto.id}/${id}.jpg`;
   const { error } = await sb.storage.from('fotos').upload(ruta, await reducirImagen(archivo), { contentType: 'image/jpeg', upsert: false });
   if (error) throw error;
-  await q(sb.from('fotos_obra').insert({ id, empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, tipo, concepto_id: conceptoId || null, ruta, nota: nota || null, fecha: hoy() }));
+  await q(sb.from('fotos_obra').insert({ id, empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, tipo, concepto_id: conceptoId || null, compra_id: compraId || null, ruta, nota: nota || null, fecha: hoy() }));
 }
 async function conUrls(filas) {
   if (!filas.length) return [];
@@ -644,6 +644,7 @@ async function pantallaCompra() {
   const guardar = () => guardado.set('borrador_compra', f);
   const total = () => Math.round(f.lineas.reduce((s, l) => s + n(l.cantidad) * n(l.precio_unitario), 0) * (f.precios_incluyen_iva ? 1 : 1.16) * 100) / 100;
   const caja = h('div', { style: 'display:grid;gap:12px' }), msg = h('p', { class: 'error' }), voz = h('div');
+  const fotoTicket = h('input', { type: 'file', accept: 'image/*', capture: 'environment' }); // no se guarda en el borrador
 
   const opciones = (valor, lista, alElegir) => h('div', { class: 'opciones' }, lista.map(([v, t]) =>
     h('button', { type: 'button', class: valor === v ? 'on' : '', onclick: () => { alElegir(v); guardar(); dibujar(); } }, t)));
@@ -689,7 +690,8 @@ async function pantallaCompra() {
             [['efectivo', 'Efectivo'], ['transferencia', 'Transferencia'], ['tarjeta', 'Tarjeta'], ['cheque', 'Cheque'], ['otro', 'Otro']]
               .map(([v, t]) => h('option', { value: v, selected: v === f.pago_metodo }, t))))) : null,
         h('div', { class: 'mu' }, 'Comprobante'), opciones(f.comprobante_tipo, [['', 'Ninguno'], ['ticket', 'Ticket'], ['factura_cfdi', 'Factura'], ['nota', 'Nota']], (v) => { f.comprobante_tipo = v; }),
-        f.comprobante_tipo ? campo('Folio', f, 'folio') : null),
+        f.comprobante_tipo ? campo('Folio', f, 'folio') : null,
+        h('label', {}, 'Foto del ticket (opcional)', fotoTicket)),
       msg,
       h('button', { class: 'btn', onclick: enviar }, 'Guardar compra'),
       h('button', { type: 'button', class: 'btn o2', onclick: () => { guardado.quitar('borrador_compra'); pantallaCompra(); } }, 'Empezar de nuevo')].flat());
@@ -720,7 +722,12 @@ async function pantallaCompra() {
         lineas: f.lineas.map((l) => ({ descripcion: l.descripcion.trim(), cantidad: n(l.cantidad), unidad: l.unidad.trim() || null,
           precio_unitario: Number(l.precio_unitario), es_material: l.es_material, local_id: l.local_id || null, concepto_id: l.concepto_id || null })),
       } }));
-      guardado.quitar('borrador_compra'); avisar('Compra guardada'); ir('inicio');
+      guardado.quitar('borrador_compra');
+      if (fotoTicket.files[0]) {
+        try { await subirFoto(fotoTicket.files[0], 'ticket', null, f.folio ? 'Folio ' + f.folio : null, f.id); }
+        catch (e) { avisar('Compra guardada, pero la foto no se subió: ' + mensaje(e)); ir('inicio'); return; }
+      }
+      avisar('Compra guardada'); ir('inicio');
     } catch (e) { msg.textContent = mensaje(e); ev.target.disabled = false; }
   }
 
@@ -743,11 +750,11 @@ async function pantallaCompra() {
           b.dudas.length ? h('div', {}, 'Por confirmar: ' + b.dudas.join(' · ')) : null));
         dibujar();
       };
-      r.onerror = () => { ayuda.textContent = 'No te escuché. Intenta otra vez.'; };
+      r.onerror = () => { voz.replaceChildren(); avisar('No te escuché. Intenta otra vez.'); };
       r.onend = () => boton.classList.remove('oyendo');
+      voz.replaceChildren(h('div', { class: 'aviso' }, 'Escuchando… ', ayuda));
       r.start();
     };
-    voz.replaceChildren(h('div', { class: 'c row' }, ayuda, boton));
     if (est.dictar) { est.dictar = false; setTimeout(() => boton.click(), 50); }
   } else if (est.dictar) { est.dictar = false; avisar('Este navegador no permite dictar. Usa Chrome.'); }
   pintar('Compra / ticket', est.proyecto.nombre, caja);

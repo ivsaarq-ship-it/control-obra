@@ -144,12 +144,16 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   await p.locator('label:has-text("Proveedor") input').fill('Ferretería Centro');
   await p.click('text=Sí, completo'); await p.click('text=Una parte');
   await p.locator('label:has-text("¿Cuánto pagaste?") input').fill('1000');
+  ok(await p.locator('#app .micbtn').count() === 0, 'compra: sin micrófono arriba (solo el de la barra)');
+  await p.setInputFiles('label:has-text("Foto del ticket") input', { name: 't.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64') });
   ok((await p.textContent('.grande')).includes('$2,500.00'), 'total del ticket: $2,500.00');
   await p.click('text=Guardar compra');
   await p.waitForSelector('text=Registrar compra / ticket');
   const rpc = await p.evaluate(() => window.__llamadas.find((x) => x[1] === 'registrar_compra_rapida')[2].p);
   ok(rpc.ya_llego === true && rpc.pago_monto === 1000 && rpc.caja_id && rpc.lineas[0].cantidad === 10 && rpc.lineas[0].precio_unitario === 250 && rpc.proveedor_nombre === 'Ferretería Centro',
      'manda compra con entrega, pago parcial de $1,000, caja y renglón');
+  const ft = await p.evaluate(() => window.__llamadas.find((x) => x[1] === 'fotos_obra'));
+  ok(ft && ft[2][0].tipo === 'ticket' && ft[2][0].compra_id === rpc.id, 'compra: la foto del ticket se sube ligada a la compra');
   ok(await p.evaluate(() => localStorage.getItem('co2:borrador_compra')) === null, 'al guardar se limpia el borrador');
   ok(await p.evaluate(() => document.documentElement.scrollWidth <= 390), 'en celular no hay desplazamiento horizontal');
 
@@ -231,7 +235,7 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   await p.fill('input[placeholder="Nota de la foto (opcional)"]', 'colado de losa');
   await p.click('button:has-text("Subir foto")');
   await p.waitForTimeout(500);
-  const fo = await p.evaluate(() => ({ up: window.__llamadas.find((x) => x[0] === 'upload'), ins: window.__llamadas.find((x) => x[1] === 'fotos_obra'), emp: window.__db.empresas[0].id }));
+  const fo = await p.evaluate(() => ({ up: window.__llamadas.findLast((x) => x[0] === 'upload'), ins: window.__llamadas.findLast((x) => x[1] === 'fotos_obra'), emp: window.__db.empresas[0].id }));
   ok(fo.up && fo.up[1].startsWith(fo.emp + '/') && fo.ins && fo.ins[2][0].tipo === 'avance' && fo.ins[2][0].nota === 'colado de losa' && fo.ins[2][0].ruta === fo.up[1],
      'avance: foto se sube a la carpeta de la empresa y queda registrada con su nota');
   await p.selectOption('.c select >> nth=1', 'ac2');
