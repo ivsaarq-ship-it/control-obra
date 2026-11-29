@@ -61,6 +61,13 @@ nav#nav .mic svg { width:26px; height:26px; }
 .tile svg.i { width:34px; height:34px; } .tiles { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
 @media (min-width:900px) { .tiles { grid-template-columns:repeat(6,1fr); } }
 .kpi.rojo .v { color:var(--rojo); }
+.verde { color:var(--verde); } .rojo { color:var(--rojo); }
+.per { background:var(--tarjeta); border:1px solid var(--borde); border-radius:12px; box-shadow:0 1px 4px #0001; overflow:hidden; }
+.per summary { list-style:none; cursor:pointer; padding:12px 14px; display:flex; justify-content:space-between; align-items:center; gap:10px; }
+.per summary::-webkit-details-marker { display:none; }
+.per summary::after { content:'▾'; color:var(--azul); margin-left:4px; } .per[open] summary::after { content:'▴'; }
+.per .of { color:var(--nar); font-size:12px; font-weight:700; } .per .df { margin-left:auto; text-align:right; font-size:13px; color:var(--mu); white-space:nowrap; }
+.per .det { display:grid; gap:10px; padding:4px 14px 14px; border-top:1px solid var(--borde); }
 .signo { font-size:24px; line-height:34px; }
 .modulos { display:grid; grid-template-columns:1fr 1fr; gap:10px; align-items:start; }
 @media (min-width:900px) { .modulos { grid-template-columns:repeat(4,1fr); } }

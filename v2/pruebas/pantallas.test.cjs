@@ -7,16 +7,20 @@ const raiz = path.join(__dirname, '..');
 const FALSO = `
 window.__llamadas = [];
 window.__db = { empresas: [], proyectos: [], locales: [], cajas: [], proveedores: [], materiales: [], cambios: [], compra_lineas: [], conceptos_obra: [{ id: 'k1', proyecto_id: '*', nombre: 'Concreto', etapa: 'obra_negra', orden: 3 }], v_costo_etapa: [], v_costo_concepto: [],
-  v_proyecto_finanzas: [], v_cajas_saldo: [], v_existencias: [], v_costo_local: [], v_compras_resumen: [] };
+  v_proyecto_finanzas: [], v_cajas_saldo: [], v_existencias: [], v_costo_local: [], v_compras_resumen: [],
+  v_contratos_saldo: [], contratos_mano_obra: [], pagos_mano_obra: [], trabajadores: [], prestamos: [] };
 window.__sesion = window.__sesionInicial;
 function consulta(tabla) {
-  let filas = () => (window.__db[tabla] || []).slice(), filtros = [], unico = false, ins = null;
+  let filas = () => (window.__db[tabla] || []).slice(), filtros = [], unico = false, ins = null, upd = null;
   const api = {
     select() { return api; }, order() { return api; }, limit() { return api; },
     eq(c, v) { filtros.push((r) => r[c] === v || r[c] === '*'); return api; }, in(c, v) { filtros.push((r) => v.includes(r[c])); return api; }, is(c, v) { filtros.push((r) => r[c] == v); return api; },
     maybeSingle() { unico = true; return api; },
     insert(x) { ins = Array.isArray(x) ? x : [x]; return api; },
+    update(x) { upd = x; return api; },
     then(ok, mal) {
+      if (upd) { const d = filas().filter((r) => filtros.every((f) => f(r))); d.forEach((r) => Object.assign(r, upd));
+        window.__llamadas.push(['update', tabla, upd]); return Promise.resolve({ data: d, error: null }).then(ok, mal); }
       if (ins) { ins.forEach((r) => { r.id = r.id || crypto.randomUUID(); (window.__db[tabla] ||= []).push(r); });
         window.__llamadas.push(['insert', tabla, ins]); return Promise.resolve({ data: ins, error: null }).then(ok, mal); }
       let d = filas().filter((r) => filtros.every((f) => f(r)));
@@ -159,13 +163,40 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   const mov = await p.evaluate(() => window.__llamadas.find((x) => x[1] === 'movimientos_inventario'));
   ok(mov && mov[2][0].tipo === 'consumo' && mov[2][0].cantidad === 3, 'materiales: usar 3 bultos queda como consumo');
   // 6. Cajas: meter dinero.
-  await p.click('nav >> text=Inicio'); await p.click('.rap:has-text("Pagos")');
+  await p.click('nav >> text=Inicio'); await p.click('.rap:has-text("Pagos")'); await p.click('text=Ver cajas y meter dinero');
   await p.waitForSelector('text=Meter dinero (capital o préstamo)');
   await p.fill('input[placeholder="Monto"]', '50000');
   await p.click('button:has-text("Meter dinero")');
   await p.waitForTimeout(300);
   const ap = await p.evaluate(() => window.__llamadas.find((x) => x[1] === 'movimientos_caja'));
   ok(ap && ap[2][0].tipo === 'aportacion' && ap[2][0].monto === 50000, 'cajas: meter $50,000 queda como aportación (no gasto)');
+
+  // 6b. Pagos a personas: lista compacta, comparativa, pago y alta.
+  await p.evaluate(() => {
+    const pr = window.__db.proyectos[0];
+    window.__db.v_contratos_saldo.push({ contrato_id: 'k1', proyecto_id: pr.id, trabajador_id: 't1', trabajador: 'Juan Pérez', oficio: 'Maestro', forma_pago: 'dia',
+      monto_contratado: 10000, pagado: 4000, falta: 6000, avance_pagado: 40, avance_real: 25, finiquitado: false, prestado: 1500 });
+  });
+  await p.click('nav >> text=Inicio');
+  await p.waitForSelector('text=Requiere tu atención');
+  ok((await p.textContent('.kpis')).includes('$5,800.00'), 'inicio: por pagar suma compras (−$200) + mano de obra ($6,000)');
+  await p.click('.rap:has-text("Pagos")');
+  await p.waitForSelector('text=Juan Pérez');
+  ok(await p.isVisible('text=Maestro · Por día') && (await p.textContent('.per summary')).includes('$6,000.00'), 'pagos: renglón compacto con oficio, forma, dado y falta');
+  await p.click('summary:has-text("Juan Pérez")');
+  ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'), 'pagos: comparativa avance pagado vs real');
+  await p.locator('.per[open] input[placeholder="Monto"]').fill('2000');
+  await p.locator('.per[open] button:has-text("Registrar")').click();
+  await p.waitForTimeout(300);
+  const pg = await p.evaluate(() => window.__llamadas.find((x) => x[1] === 'pagos_mano_obra'));
+  ok(pg && pg[2][0].contrato_id === 'k1' && pg[2][0].monto === 2000 && pg[2][0].tipo === 'abono' && pg[2][0].caja_id, 'pagos: abono de $2,000 desde caja');
+  await p.click('summary:has-text("Agregar persona")');
+  await p.fill('input[placeholder="Nombre"]', 'Pedro López');
+  await p.fill('input[placeholder="Monto contratado (total)"]', '8000');
+  await p.click('button:has-text("Agregar")');
+  await p.waitForTimeout(300);
+  const ct = await p.evaluate(() => window.__llamadas.find((x) => x[1] === 'contratos_mano_obra' && x[0] === 'insert'));
+  ok(ct && ct[2][0].monto_contratado === 8000 && ct[2][0].forma_pago === 'destajo', 'pagos: agregar persona crea trabajador y contrato de $8,000');
   await p.close();
 
   // 7. Voz: llena el borrador y NO guarda.

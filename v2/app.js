@@ -80,7 +80,7 @@ function menu() {
   $nav.replaceChildren(boton(['inicio', 'Inicio']), boton(['avance', 'Avance']),
     h('button', { class: 'mic', title: 'Dictar compra', 'aria-label': 'Dictar compra', onclick: () => { est.dictar = true; ir('compra'); } }, ic('mic')),
     boton(['compra', 'Ticket']), boton(['corte', 'Corte']));
-  const lado = [['inicio', 'Tablero', 'casa'], ['compra', 'Compras', 'ticket'], ['materiales', 'Materiales', 'mat'], ['cajas', 'Cajas', 'caja'],
+  const lado = [['inicio', 'Tablero', 'casa'], ['compra', 'Compras', 'ticket'], ['materiales', 'Materiales', 'mat'], ['pagos', 'Pagos a personas', 'pasar'], ['cajas', 'Cajas', 'caja'],
     ['avance', 'Avance de obra', 'cal'], ['corte', 'Corte del día', 'tabla'], ['proyectos', 'Proyectos', 'casa']];
   document.getElementById('side').replaceChildren(h('div', { class: 'logo' }, 'Control de Obra'),
     ...lado.map(([v, t, i]) => h('button', { class: est.vista === v ? 'on' : '', onclick: () => ir(v) }, ic(i), t)));
@@ -154,7 +154,7 @@ function pantallaArranque() {
 // ───────── Inicio ─────────
 async function pantallaInicio() {
   const pid = est.proyecto.id;
-  const [fin, cajas, cambios, compras, provs, etapas, conceptos] = await Promise.all([
+  const [fin, cajas, cambios, compras, provs, etapas, conceptos, personas] = await Promise.all([
     q(sb.from('v_proyecto_finanzas').select('*').eq('proyecto_id', pid).maybeSingle()),
     q(sb.from('v_cajas_saldo').select('*').eq('empresa_id', est.empresa.id)),
     q(sb.from('cambios').select('id,descripcion,importe,estado').eq('proyecto_id', pid).is('archivado_en', null).order('creado_en', { ascending: false }).limit(6)),
@@ -162,7 +162,9 @@ async function pantallaInicio() {
     q(sb.from('proveedores').select('id,nombre').eq('empresa_id', est.empresa.id)),
     q(sb.from('v_costo_etapa').select('*').eq('proyecto_id', pid)),
     q(sb.from('v_costo_concepto').select('*').eq('proyecto_id', pid)),
+    q(sb.from('v_contratos_saldo').select('falta,finiquitado').eq('proyecto_id', pid)),
   ]);
+  const faltaManoObra = personas.filter((p) => !p.finiquitado).reduce((s, p) => s + Math.max(0, n(p.falta)), 0);
   const lineas = compras.length ? await q(sb.from('compra_lineas').select('compra_id,descripcion,local_id').in('compra_id', compras.map((c) => c.compra_id))) : [];
   const f = fin || {}, prov = Object.fromEntries(provs.map((p) => [p.id, p.nombre]));
   const linea1 = (id) => lineas.find((l) => l.compra_id === id) || {};
@@ -221,11 +223,12 @@ async function pantallaInicio() {
       kpiAvance,
       h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Costo por m²'), h('div', { class: 'v' }, m2 > 0 ? dinero(n(f.comprometido) / m2) : '—'),
         h('div', { class: 't' }, m2 > 0 ? 'se actualiza con cada compra' : 'captura m² en Proyectos')),
-      kpi('Por pagar', f.por_pagar, n(f.por_pagar) < 0 ? 'Pagaste de más' : `${porPagar.length} compra(s)`, n(f.por_pagar) > 0 ? 'rojo' : ''),
+      kpi('Por pagar', n(f.por_pagar) + faltaManoObra, faltaManoObra > 0 ? `compras ${fmt(f.por_pagar)} + mano de obra ${fmt(faltaManoObra)}` : n(f.por_pagar) < 0 ? 'Pagaste de más' : `${porPagar.length} compra(s)`,
+        n(f.por_pagar) + faltaManoObra > 0 ? 'rojo' : ''),
       kpi('Disponible del presupuesto', disponible, disponible < 0 ? 'Te pasaste' : 'Presupuesto − comprometido', 'solo-pc')),
     h('button', { class: 'btn', onclick: () => ir('compra') }, ic('ticket'), 'Registrar compra / ticket'),
     h('div', { class: 'rapidas' },
-      h('div', { class: 'rap', onclick: () => ir('cajas') }, h('b', { class: 'signo' }, '$'), 'Pagos'),
+      h('div', { class: 'rap', onclick: () => ir('pagos') }, h('b', { class: 'signo' }, '$'), 'Pagos'),
       h('div', { class: 'rap', onclick: () => ir('generadores') }, ic('tabla'), 'Generadores'),
       h('div', { class: 'rap', onclick: () => ir('avance') }, ic('cal'), 'Avance de obra')),
     h('div', { class: 'sec' }, 'Requiere tu atención'),
@@ -246,7 +249,7 @@ async function pantallaInicio() {
 
 // Módulos de Inicio: 4 rectángulos que se despliegan. Sin pantalla todavía = "pronto".
 const MODULOS = [
-  ['Control', [['Presupuesto vs. gasto real', null], ['Materiales y compras', 'materiales'], ['Mano de obra y estimaciones', 'cajas']]],
+  ['Control', [['Presupuesto vs. gasto real', null], ['Materiales y compras', 'materiales'], ['Mano de obra y estimaciones', 'pagos']]],
   ['Planeación', [['Cronograma de obra', null], ['Asignación de tareas', null], ['Bitácora e incidencias', null], ['Evidencia fotográfica', null]]],
   ['Documentación', [['Control de versiones', null], ['Anotaciones y visor', null], ['RFIs y cambios', null]]],
   ['Comunicación', [['Reportes automáticos', null], ['Canal con cliente', null], ['Sin conexión y permisos', null]]],
@@ -255,17 +258,96 @@ const MODULOS = [
 // ───────── Corte del día ─────────
 async function pantallaCorte() {
   const dia = hoy();
-  const compras = await q(sb.from('v_compras_resumen').select('*').eq('proyecto_id', est.proyecto.id).eq('fecha', dia));
+  const [compras, personas] = await Promise.all([
+    q(sb.from('v_compras_resumen').select('*').eq('proyecto_id', est.proyecto.id).eq('fecha', dia)),
+    q(sb.from('v_contratos_saldo').select('contrato_id,trabajador').eq('proyecto_id', est.proyecto.id)),
+  ]);
+  const quien = Object.fromEntries(personas.map((p) => [p.contrato_id, p.trabajador]));
+  const pagosMO = personas.length ? (await q(sb.from('pagos_mano_obra').select('contrato_id,tipo,monto,cancelado_en').eq('fecha', dia).in('contrato_id', Object.keys(quien)))).filter((p) => !p.cancelado_en) : [];
   const provs = compras.length ? await q(sb.from('proveedores').select('id,nombre').eq('empresa_id', est.empresa.id)) : [];
   const prov = Object.fromEntries(provs.map((p) => [p.id, p.nombre]));
-  const suma = (k) => compras.reduce((s, c) => s + n(c[k]), 0);
+  const suma = (k) => compras.reduce((s, c) => s + n(c[k]), 0), manoObra = pagosMO.reduce((s, p) => s + n(p.monto), 0);
   const caja = (t, v) => h('div', { class: 'kpi' }, h('div', { class: 't' }, t), h('div', { class: 'v' }, dinero(v)));
   pintar('Corte del día', est.proyecto.nombre + ' · ' + dia.split('-').reverse().join('/'),
-    h('div', { class: 'kpis' }, caja('Gastado hoy', suma('comprometido')), caja('Pagado hoy', suma('pagado')), caja('Quedó por pagar', suma('por_pagar'))),
+    h('div', { class: 'kpis' }, caja('Gastado hoy', suma('comprometido') + manoObra), caja('Pagado hoy', suma('pagado') + manoObra), caja('Quedó por pagar', suma('por_pagar'))),
     h('div', { class: 'c' }, h('h3', {}, 'Compras de hoy'),
       compras.length ? compras.map((c) => h('div', { class: 'mov' }, h('span', {}, prov[c.proveedor_id] || 'Sin proveedor', c.folio ? h('div', { class: 'mu' }, 'Folio ' + c.folio) : null), dinero(c.comprometido)))
         : h('p', { class: 'mu' }, 'Hoy no hay compras registradas.')),
-    h('p', { class: 'mu' }, 'Por ahora el corte suma compras. Los pagos a trabajadores entran cuando esté el módulo de Personas.'));
+    h('div', { class: 'c' }, h('h3', {}, 'Pagos a personas de hoy'),
+      pagosMO.length ? pagosMO.map((p) => h('div', { class: 'mov' }, h('span', {}, quien[p.contrato_id], h('div', { class: 'mu' }, p.tipo)), dinero(p.monto)))
+        : h('p', { class: 'mu' }, 'Hoy no hay pagos a personas.')));
+}
+
+// ───────── Pagos: personas (mano de obra) ─────────
+const FORMAS = { destajo: 'Destajo', dia: 'Por día', semana: 'Por semana' };
+async function pantallaPagos() {
+  const pid = est.proyecto.id;
+  const personas = await q(sb.from('v_contratos_saldo').select('*').eq('proyecto_id', pid));
+  const msg = h('p', { class: 'error' });
+  const hacer = (fn) => async (ev) => {
+    msg.textContent = ''; ev.target.disabled = true;
+    try { await fn(); avisar('Guardado'); pantallaPagos(); } catch (e) { msg.textContent = mensaje(e); ev.target.disabled = false; }
+  };
+  const num = (ph) => h('input', { type: 'number', step: 'any', inputmode: 'decimal', placeholder: ph });
+  const selCaja = () => h('select', {}, est.cajas.map((c) => h('option', { value: c.id }, c.nombre)));
+  const suma = (k) => personas.reduce((s, p) => s + n(p[k]), 0);
+  const faltaTotal = personas.filter((p) => !p.finiquitado).reduce((s, p) => s + Math.max(0, n(p.falta)), 0);
+
+  const tarjeta = (p) => {
+    const tipo = h('select', {}, h('option', { value: 'abono' }, 'Abono'), h('option', { value: 'anticipo' }, 'Anticipo'),
+      h('option', { value: 'finiquito' }, 'Finiquito'), h('option', { value: 'prestamo' }, 'Préstamo'));
+    const monto = num('Monto'), caja = selCaja(), real = h('input', { type: 'number', min: 0, max: 100, inputmode: 'numeric', value: n(p.avance_real) });
+    const ap = n(p.avance_pagado), ar = n(p.avance_real);
+    // Comparativa: lo pagado contra lo que realmente lleva.
+    const comparar = p.avance_pagado == null ? null
+      : ap > ar + 5 ? h('div', { class: 'al am' }, ic('alerta'), `Le has dado más (${ap}%) de lo que ha avanzado (${ar}%)`)
+      : ar > ap + 5 ? h('div', { class: 'al ok' }, ic('ok'), `Ha avanzado más (${ar}%) de lo que le has pagado (${ap}%)`) : null;
+    return h('details', { class: 'per' },
+      h('summary', {}, h('span', {}, h('b', {}, p.trabajador),
+        h('div', { class: 'of' }, [p.oficio, FORMAS[p.forma_pago], p.finiquitado ? 'Finiquitado' : null].filter(Boolean).join(' · '))),
+        h('span', { class: 'df' }, 'Dado ', h('b', { class: 'verde' }, fmt(p.pagado)), h('br'), 'Falta ', h('b', { class: 'rojo' }, fmt(Math.max(0, n(p.falta)))))),
+      h('div', { class: 'det' },
+        h('div', { class: 'mov' }, h('span', {}, 'Contratado'), dinero(p.monto_contratado, 'b')),
+        h('div', { class: 'mov' }, h('span', {}, 'Préstamos por cobrar'), dinero(p.prestado)),
+        h('div', { class: 'mov' }, h('span', {}, 'Avance por pagos (automático)'), h('b', {}, p.avance_pagado == null ? '—' : ap + '%')),
+        h('label', {}, 'Avance real (lo pones tú, %)', h('div', { class: 'row' }, real, h('button', { class: 'btn o2 chico', onclick: hacer(async () => {
+          const v = n(real.value); if (v < 0 || v > 100) throw new Error('El avance va de 0 a 100.');
+          await q(sb.from('contratos_mano_obra').update({ avance_real: v }).eq('id', p.contrato_id));
+        }) }, 'Guardar'))),
+        comparar,
+        h('div', { class: 'grid2' }, h('label', {}, 'Tipo', tipo), h('label', {}, 'De qué caja', caja)), monto,
+        h('button', { class: 'btn', onclick: hacer(async () => {
+          if (!(n(monto.value) > 0)) throw new Error('Escribe el monto.');
+          if (!caja.value) throw new Error('Primero crea una caja.');
+          if (tipo.value === 'prestamo') {
+            await q(sb.from('prestamos').insert({ empresa_id: est.empresa.id, trabajador_id: p.trabajador_id, proyecto_id: pid, caja_id: caja.value, tipo: 'prestamo', monto: n(monto.value) }));
+          } else {
+            await q(sb.from('pagos_mano_obra').insert({ id: uuid(), empresa_id: est.empresa.id, contrato_id: p.contrato_id, caja_id: caja.value, tipo: tipo.value, monto: n(monto.value) }));
+            if (tipo.value === 'finiquito') await q(sb.from('contratos_mano_obra').update({ finiquitado: true }).eq('id', p.contrato_id));
+          }
+        }) }, 'Registrar')));
+  };
+
+  const nom = h('input', { placeholder: 'Nombre' }), oficio = h('input', { placeholder: 'Oficio (maestro, herrero, carpintero…)' });
+  const forma = h('select', {}, Object.entries(FORMAS).map(([v, t]) => h('option', { value: v }, t)));
+  const contratado = num('Monto contratado (total)');
+  pintar('Pagos', est.proyecto.nombre,
+    h('div', { class: 'kpis' },
+      h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Dado'), h('div', { class: 'v verde' }, fmt(suma('pagado')))),
+      h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Falta'), h('div', { class: 'v rojo' }, fmt(faltaTotal))),
+      h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Préstamos'), h('div', { class: 'v' }, fmt(suma('prestado'))))),
+    h('div', { class: 'sec' }, 'Personas'),
+    personas.length ? personas.map(tarjeta) : h('div', { class: 'c mu' }, 'Todavía no hay personas. Agrega la primera abajo.'),
+    h('details', { class: 'per' }, h('summary', {}, h('b', { style: 'color:var(--nar)' }, '+ Agregar persona')),
+      h('div', { class: 'det' }, nom, oficio, h('label', {}, 'Cómo se le paga', forma), contratado,
+        h('button', { class: 'btn', onclick: hacer(async () => {
+          if (!nom.value.trim()) throw new Error('Escribe el nombre.');
+          const tid = uuid();
+          await q(sb.from('trabajadores').insert({ id: tid, empresa_id: est.empresa.id, nombre: nom.value.trim(), oficio: oficio.value.trim() || null }));
+          await q(sb.from('contratos_mano_obra').insert({ id: uuid(), empresa_id: est.empresa.id, proyecto_id: pid, trabajador_id: tid, forma_pago: forma.value, monto_contratado: n(contratado.value) }));
+        }) }, 'Agregar'))),
+    msg,
+    h('button', { class: 'btn o2', onclick: () => ir('cajas') }, ic('caja'), 'Ver cajas y meter dinero'));
 }
 
 // Pantallas que todavía no existen: avisan en vez de fallar.
@@ -521,7 +603,7 @@ async function pantallaProyectos() {
 }
 
 const PANTALLAS = { proyectos: pantallaProyectos, inicio: pantallaInicio, compra: pantallaCompra, materiales: pantallaMateriales, cajas: pantallaCajas,
-  corte: pantallaCorte,
+  corte: pantallaCorte, pagos: pantallaPagos,
   avance: pantallaPronto('Avance de obra', 'Aquí irán el calendario de obra, el avance por concepto y las fotos de avance.'),
   generadores: pantallaPronto('Generadores', 'Aquí irán los conceptos con su desglose (cantidad, unidad, precio unitario e importe).') };
 
