@@ -181,9 +181,13 @@ async function pantallaInicio() {
   // Avance de obra: rojo → naranja → amarillo → verde. Sale del calendario de obra.
   const avance = Math.round(n(avProy && avProy.avance_real));
   const colorAvance = avance < 25 ? 'var(--rojo)' : avance < 50 ? 'var(--nar)' : avance < 75 ? '#d4a106' : 'var(--verde)';
-  const kpiAvance = h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Avance de obra'), h('div', { class: 'v', style: `color:${colorAvance}` }, avance + '%'),
-    h('div', { class: 'barra' }, h('i', { style: `width:${avance}%;background:${colorAvance}` })), h('div', { class: 't' }, avProy ? 'promedio por concepto' : 'sin registros aún'));
-  kpiAvance.onclick = () => ir('avance');
+  // Solo indicador (no abre nada): la barra se llena y el número sube al entrar.
+  const numAv = h('div', { class: 'v', style: `color:${colorAvance}` }, '0%'), barraAv = h('i', { class: 'llenar', style: `width:0;background:${colorAvance}` });
+  const kpiAvance = h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Avance de obra'), numAv, h('div', { class: 'barra' }, barraAv),
+    h('div', { class: 't' }, avProy ? 'promedio por concepto' : 'sin registros aún'));
+  requestAnimationFrame(() => requestAnimationFrame(() => { barraAv.style.width = avance + '%'; }));
+  const t0 = performance.now(), subir = (t) => { const k = Math.min(1, (t - t0) / 900); numAv.textContent = Math.round(avance * k) + '%'; if (k < 1) requestAnimationFrame(subir); };
+  requestAnimationFrame(subir);
 
   // Lo que requiere atención (todo sale de datos reales).
   const alertas = [];

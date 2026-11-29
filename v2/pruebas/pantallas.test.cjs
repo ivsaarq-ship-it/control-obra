@@ -252,7 +252,10 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   ok(av && av[2][0].concepto_id === 'ac2' && av[2][0].avance === 35 && av[2][0].hecho === '2 m³', 'avance: guarda 35% de Concreto con lo que se hizo');
   await p.click('nav >> text=Inicio');
   await p.waitForSelector('text=promedio por concepto');
-  ok((await p.textContent('.kpis')).includes('60%'), 'inicio: avance de obra 60% sale del calendario');
+  await p.waitForTimeout(1200);
+  ok((await p.textContent('.kpis')).includes('60%') && await p.evaluate(() => document.querySelector('.barra i.llenar').style.width === '60%'), 'inicio: avance de obra 60% sale del calendario y la barra se llena');
+  await p.click('.kpi:has-text("Avance de obra")'); await p.waitForTimeout(300);
+  ok(await p.isVisible('text=Requiere tu atención'), 'inicio: el recuadro de avance solo marca, no abre otra pantalla');
 
   // 6d. Generadores y precio unitario sobre el presupuesto en borrador.
   await p.evaluate(() => {
