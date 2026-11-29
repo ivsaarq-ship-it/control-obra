@@ -435,6 +435,24 @@ async function pantallaBitacora() {
       : h('div', { class: 'c mu' }, 'Todavía no hay movimientos.'));
 }
 
+// Foto: tomarla con la cámara o elegirla de la galería del celular.
+function selectorFoto(titulo) {
+  const cam = h('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true, 'data-foto': 'camara' });
+  const gal = h('input', { type: 'file', accept: 'image/*', hidden: true, 'data-foto': 'galeria' });
+  const vista = h('div', { class: 'mu' }, 'Sin foto');
+  let archivo = null;
+  const tomar = (inp) => () => {
+    if (!inp.files[0]) return;
+    archivo = inp.files[0];
+    vista.replaceChildren(h('img', { src: URL.createObjectURL(archivo), alt: 'Foto elegida', class: 'previa' }),
+      h('button', { type: 'button', class: 'btn o2 chico', onclick: () => { archivo = null; vista.replaceChildren('Sin foto'); } }, 'Quitar'));
+  };
+  cam.onchange = tomar(cam); gal.onchange = tomar(gal);
+  return { archivo: () => archivo, nodo: h('div', { style: 'display:grid;gap:8px' }, h('div', { class: 'b' }, titulo),
+    h('div', { class: 'grid2' }, h('button', { type: 'button', class: 'btn o2', onclick: () => cam.click() }, 'Tomar foto'),
+      h('button', { type: 'button', class: 'btn o2', onclick: () => gal.click() }, 'De la galería')), vista, cam, gal) };
+}
+
 // ───────── Fotos: se reducen en el celular y se suben a Storage (bucket privado "fotos") ─────────
 async function reducirImagen(archivo, max = 1600) {
   const img = await createImageBitmap(archivo).catch(() => null);
@@ -499,13 +517,13 @@ async function pantallaAvance() {
         }) }, 'Guardar fechas')));
   };
   const vivos = registros.filter((r) => !r.cancelado_en);
-  const foto = h('input', { type: 'file', accept: 'image/*', capture: 'environment' }), fotoNota = h('input', { placeholder: 'Nota de la foto (opcional)' });
+  const foto = selectorFoto('Foto de avance'), fotoNota = h('input', { placeholder: 'Nota de la foto (opcional)' });
   const fotoCon = h('select', {}, h('option', { value: '' }, 'Concepto (opcional)'), conceptos.map((c) => h('option', { value: c.concepto_id }, c.nombre)));
   pintar('Avance de obra', est.proyecto.nombre,
-    h('div', { class: 'c', style: 'display:grid;gap:10px' }, h('div', { class: 'b' }, 'Foto de avance'), foto, fotoCon, fotoNota,
+    h('div', { class: 'c', style: 'display:grid;gap:10px' }, foto.nodo, fotoCon, fotoNota,
       h('button', { class: 'btn o2', onclick: hacer(async () => {
-        if (!foto.files[0]) throw new Error('Toma o elige una foto.');
-        await subirFoto(foto.files[0], 'avance', fotoCon.value, fotoNota.value.trim());
+        if (!foto.archivo()) throw new Error('Toma o elige una foto.');
+        await subirFoto(foto.archivo(), 'avance', fotoCon.value, fotoNota.value.trim());
       }) }, 'Subir foto'),
       fotos.length ? h('div', { class: 'fotos' }, fotos.map((f) => h('figure', {}, f.url ? h('img', { src: f.url, alt: f.nota || 'Foto de avance', loading: 'lazy' }) : null,
         h('figcaption', {}, fechaCorta(f.fecha) + (f.nota ? ' · ' + f.nota : ''))))) : null),
@@ -737,7 +755,7 @@ async function pantallaCompra() {
   const guardar = () => guardado.set('borrador_compra', f);
   const total = () => Math.round(f.lineas.reduce((s, l) => s + n(l.cantidad) * n(l.precio_unitario), 0) * (f.precios_incluyen_iva ? 1 : 1.16) * 100) / 100;
   const caja = h('div', { style: 'display:grid;gap:12px' }), msg = h('p', { class: 'error' }), voz = h('div');
-  const fotoTicket = h('input', { type: 'file', accept: 'image/*', capture: 'environment' }); // no se guarda en el borrador
+  const fotoTicket = selectorFoto('Foto del ticket'); // no se guarda en el borrador
 
   const opciones = (valor, lista, alElegir) => h('div', { class: 'opciones' }, lista.map(([v, t]) =>
     h('button', { type: 'button', class: valor === v ? 'on' : '', onclick: () => { alElegir(v); guardar(); dibujar(); } }, t)));
@@ -748,6 +766,7 @@ async function pantallaCompra() {
     totalEl.replaceChildren(dinero(total()));
     caja.replaceChildren(...[
       voz,
+      h('div', { class: 'c' }, fotoTicket.nodo),
       h('div', { class: 'c', style: 'display:grid;gap:10px' },
         h('div', { class: 'grid2' }, campo('Fecha', f, 'fecha', { type: 'date' }),
           h('label', {}, 'Proveedor', h('input', { list: 'provs', value: f.proveedor_nombre, oninput: (e) => { f.proveedor_nombre = e.target.value; guardar(); } }),
@@ -784,7 +803,7 @@ async function pantallaCompra() {
               .map(([v, t]) => h('option', { value: v, selected: v === f.pago_metodo }, t))))) : null,
         h('div', { class: 'mu' }, 'Comprobante'), opciones(f.comprobante_tipo, [['', 'Ninguno'], ['ticket', 'Ticket'], ['factura_cfdi', 'Factura'], ['nota', 'Nota']], (v) => { f.comprobante_tipo = v; }),
         f.comprobante_tipo ? campo('Folio', f, 'folio') : null,
-        h('label', {}, 'Foto del ticket (opcional)', fotoTicket)),
+        null),
       msg,
       h('button', { class: 'btn', onclick: enviar }, 'Guardar compra'),
       h('button', { type: 'button', class: 'btn o2', onclick: () => { guardado.quitar('borrador_compra'); pantallaCompra(); } }, 'Empezar de nuevo')].flat());
@@ -816,8 +835,8 @@ async function pantallaCompra() {
           precio_unitario: Number(l.precio_unitario), es_material: l.es_material, local_id: l.local_id || null, concepto_id: l.concepto_id || null })),
       } }));
       guardado.quitar('borrador_compra');
-      if (fotoTicket.files[0]) {
-        try { await subirFoto(fotoTicket.files[0], 'ticket', null, f.folio ? 'Folio ' + f.folio : null, f.id); }
+      if (fotoTicket.archivo()) {
+        try { await subirFoto(fotoTicket.archivo(), 'ticket', null, f.folio ? 'Folio ' + f.folio : null, f.id); }
         catch (e) { avisar('Compra guardada, pero la foto no se subió: ' + mensaje(e)); ir('inicio'); return; }
       }
       avisar('Compra guardada'); ir('inicio');
