@@ -93,6 +93,11 @@ async function ir(vista, desdeAtras) {
   est.vista = vista; menu();
   try { await PANTALLAS[vista](); } catch (e) { pintar('Control de Obra', '', h('p', { class: 'error' }, mensaje(e))); }
 }
+// Al abrir un desplegable, se recorre la pantalla para verlo completo (arriba de la barra de abajo).
+document.addEventListener('toggle', (e) => {
+  const d = e.target;
+  if (d.open && d.matches && d.matches('.mod, .per')) setTimeout(() => d.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 60);
+}, true);
 window.addEventListener('popstate', (e) => { if (est.empresa) ir((e.state && e.state.vista) || 'inicio', true); });
 
 // ───────── Entrar ─────────
