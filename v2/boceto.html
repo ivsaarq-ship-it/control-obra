@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Boceto Control de Obra</title>
+<style>
+:root{--azul:#0f5e9c;--azul2:#16c7ee;--nar:#e8891c;--fondo:#eef2f6;--tar:#fff;--txt:#1d2733;--mu:#6b7785;--borde:#dbe2ea;--rojo:#c62828;--verde:#1b7f3b}
+*{box-sizing:border-box}body{margin:0;font:14px/1.35 system-ui,Segoe UI,Roboto,sans-serif;background:#cfd6de;color:var(--txt)}
+.neg{color:var(--rojo);font-weight:700}.mu{color:var(--mu)}.b{font-weight:700}
+/* ── Celular ── */
+.cel{width:390px;height:844px;background:var(--fondo);overflow:hidden;position:relative}
+.top{background:linear-gradient(135deg,var(--azul),var(--azul2));color:#fff;padding:18px 16px 54px}
+.top .emp{font-size:13px;opacity:.85}.top select{margin-top:6px;width:100%;padding:10px;border-radius:10px;border:0;font:600 15px system-ui;color:var(--txt)}
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:-40px 12px 0;position:relative}
+.kpi{background:var(--tar);border-radius:12px;padding:10px;box-shadow:0 2px 8px #0002}.kpi .v{font-size:16px;font-weight:800}.kpi .t{font-size:11px;color:var(--mu)}
+.barra{height:6px;background:#e5e9ee;border-radius:3px;margin-top:6px;overflow:hidden}.barra i{display:block;height:100%;background:var(--nar)}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:16px 12px}
+.tile{background:var(--tar);border-radius:14px;padding:14px 6px;text-align:center;box-shadow:0 1px 4px #0001;font-size:12px;font-weight:700;color:var(--azul)}
+.tile svg{width:34px;height:34px;display:block;margin:0 auto 6px;stroke:var(--azul);fill:none;stroke-width:1.8}
+.tile.prin{grid-column:span 3;display:flex;align-items:center;gap:12px;justify-content:center;background:var(--nar);color:#fff;font-size:16px;padding:16px}
+.tile.prin svg{stroke:#fff;margin:0;width:28px;height:28px}
+.lista{margin:0 12px;background:var(--tar);border-radius:12px;padding:10px 12px}.lista .r{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--borde);font-size:13px}
+.mic{position:absolute;right:16px;bottom:22px;width:60px;height:60px;border-radius:50%;background:#1f2a37;display:grid;place-items:center;box-shadow:0 4px 12px #0004}
+.mic svg{width:26px;height:26px;stroke:#fff;fill:none;stroke-width:2}
+/* ── Computadora ── */
+.pc{width:1366px;height:860px;background:var(--fondo);display:grid;grid-template-columns:230px 1fr}
+.side{background:#14324f;color:#cfe0f0;padding:16px 0}.side .logo{color:#fff;font-weight:800;font-size:17px;padding:0 18px 16px}
+.side .it{padding:10px 18px;display:flex;gap:10px;align-items:center}.side .it.on{background:#0f5e9c;color:#fff;border-left:4px solid var(--nar)}
+.side svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8}
+.main{padding:18px 22px;display:grid;gap:14px;align-content:start}
+.barraTop{display:flex;justify-content:space-between;align-items:center}.barraTop h1{margin:0;font-size:22px}
+.btn{background:var(--nar);color:#fff;border:0;border-radius:8px;padding:9px 14px;font-weight:700}
+.btn2{background:#fff;color:var(--txt);border:1px solid var(--borde);border-radius:8px;padding:9px 14px;font-weight:600}
+.k5{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}.k5 .kpi{padding:14px}.k5 .v{font-size:22px}
+.dos{display:grid;grid-template-columns:1.1fr 1fr;gap:14px}
+.panel{background:var(--tar);border-radius:12px;padding:14px;box-shadow:0 1px 4px #0001}.panel h3{margin:0 0 10px;font-size:15px}
+table{width:100%;border-collapse:collapse;font-size:13px}th{background:#f2f5f9;text-align:left;padding:7px;color:var(--mu);font-weight:600}td{padding:7px;border-bottom:1px solid var(--borde)}
+td.n,th.n{text-align:right}tr.cap td{background:#5b6472;color:#fff;font-weight:700}tr.tot td{background:#fde047;font-weight:800}
+.leyenda{display:flex;gap:14px;font-size:12px;color:var(--mu);margin-top:6px}.leyenda i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px}
+.gantt{display:grid;grid-template-columns:170px 1fr;font-size:12px}.gantt .f{padding:6px 0;border-bottom:1px solid var(--borde)}.gantt .b{position:relative}
+.gantt .b span{position:absolute;top:7px;height:14px;border-radius:4px}
+.tag{display:inline-block;padding:2px 7px;border-radius:10px;font-size:11px;font-weight:700}.t1{background:#e3f6ea;color:var(--verde)}.t2{background:#fff1dc;color:#a75b00}.t3{background:#fde2e2;color:var(--rojo)}
+.marco{display:flex;gap:30px;padding:24px;align-items:flex-start}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute">
+ <symbol id="i-ticket" viewBox="0 0 24 24"><path d="M4 4h16v16l-3-2-3 2-3-2-3 2-3-2-1 2z"/><path d="M8 9h8M8 13h6"/></symbol>
+ <symbol id="i-mat" viewBox="0 0 24 24"><path d="M3 8l9-5 9 5-9 5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></symbol>
+ <symbol id="i-caja" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 14h2"/></symbol>
+ <symbol id="i-pres" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></symbol>
+ <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M7 14h4M13 17h4"/></symbol>
+ <symbol id="i-prest" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-7 7-7s7 3 7 7"/><path d="M17 8h5M19.5 5.5v5"/></symbol>
+ <symbol id="i-foto" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><circle cx="12" cy="13.5" r="3.5"/><path d="M8 7l2-3h4l2 3"/></symbol>
+ <symbol id="i-bit" viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5z"/><path d="M9 9h6M9 13h6M9 17h4"/></symbol>
+ <symbol id="i-rep" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
+ <symbol id="i-plano" viewBox="0 0 24 24"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/></symbol>
+ <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></symbol>
+ <symbol id="i-casa" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8M5 9v11h14V9"/></symbol>
+</svg>
+
+<div class="marco">
+<!-- ══ CELULAR ══ -->
+<div class="cel">
+  <div class="top"><div class="emp">IVSa · Proyecto y Construcción</div>
+    <select><option>Plaza Cerro del Tesoro</option></select></div>
+  <div class="kpis">
+    <div class="kpi"><div class="t">Invertido</div><div class="v">$184,320</div><div class="barra"><i style="width:46%"></i></div></div>
+    <div class="kpi"><div class="t">Por pagar</div><div class="v">$12,860</div><div class="t">3 compras</div></div>
+    <div class="kpi"><div class="t">Caja chica</div><div class="v neg">−$400</div><div class="t">de tu bolsa</div></div>
+  </div>
+  <div class="tiles">
+    <div class="tile prin"><svg><use href="#i-ticket"/></svg>Registrar compra / ticket</div>
+    <div class="tile"><svg><use href="#i-mat"/></svg>Materiales</div>
+    <div class="tile"><svg><use href="#i-caja"/></svg>Cajas</div>
+    <div class="tile"><svg><use href="#i-pres"/></svg>Presupuesto</div>
+    <div class="tile"><svg><use href="#i-cal"/></svg>Calendario</div>
+    <div class="tile"><svg><use href="#i-prest"/></svg>Préstamos y anticipos</div>
+    <div class="tile"><svg><use href="#i-foto"/></svg>Fotos</div>
+    <div class="tile"><svg><use href="#i-plano"/></svg>Planos</div>
+    <div class="tile"><svg><use href="#i-bit"/></svg>Bitácora</div>
+    <div class="tile"><svg><use href="#i-rep"/></svg>Reportes</div>
+  </div>
+  <div class="lista"><div class="b" style="margin-bottom:4px">Últimos movimientos</div>
+    <div class="r"><span>Cemento · Ferretería Centro</span><span>$2,500</span></div>
+    <div class="r"><span>Devolución kit · Home Depot</span><span class="neg">−$258.72</span></div>
+    <div class="r" style="border:0"><span>Anticipo herrería</span><span>$2,500</span></div></div>
+  <div class="mic"><svg><use href="#i-mic"/></svg></div>
+</div>
+
+<!-- ══ COMPUTADORA ══ -->
+<div class="pc">
+  <div class="side"><div class="logo">Control de Obra</div>
+    <div class="it on"><svg><use href="#i-casa"/></svg>Tablero</div>
+    <div class="it"><svg><use href="#i-pres"/></svg>Presupuesto</div>
+    <div class="it"><svg><use href="#i-plano"/></svg>Planos y generadores</div>
+    <div class="it"><svg><use href="#i-ticket"/></svg>Compras</div>
+    <div class="it"><svg><use href="#i-mat"/></svg>Materiales</div>
+    <div class="it"><svg><use href="#i-caja"/></svg>Cajas</div>
+    <div class="it"><svg><use href="#i-prest"/></svg>Préstamos y anticipos</div>
+    <div class="it"><svg><use href="#i-cal"/></svg>Calendario</div>
+    <div class="it"><svg><use href="#i-foto"/></svg>Fotos y bitácora</div>
+    <div class="it"><svg><use href="#i-rep"/></svg>Reportes</div>
+  </div>
+  <div class="main">
+    <div class="barraTop"><div><div class="mu">IVSa · Proyecto y Construcción</div><h1>Plaza Cerro del Tesoro</h1></div>
+      <div style="display:flex;gap:8px"><button class="btn2">Importar Excel</button><button class="btn">+ Compra</button></div></div>
+    <div class="k5">
+      <div class="kpi"><div class="t">Presupuesto vigente</div><div class="v">$398,500</div><div class="t">Base $390,000 + cambios $8,500</div></div>
+      <div class="kpi"><div class="t">Comprometido</div><div class="v">$197,180</div><div class="t">Compras y contratos</div></div>
+      <div class="kpi"><div class="t">Pagado</div><div class="v">$184,320</div><div class="barra"><i style="width:46%"></i></div></div>
+      <div class="kpi"><div class="t">Por pagar</div><div class="v">$12,860</div><div class="t">3 proveedores</div></div>
+      <div class="kpi"><div class="t">Proyección al terminar</div><div class="v neg">−$6,200</div><div class="t">Sobre presupuesto</div></div>
+    </div>
+    <div class="dos">
+      <div class="panel"><h3>Costo por local</h3>
+        <svg viewBox="0 0 540 210" width="100%" height="210">
+          <g font-size="11" fill="#6b7785"><text x="0" y="200">0</text><line x1="30" y1="190" x2="520" y2="190" stroke="#dbe2ea"/></g>
+          <g transform="translate(50,0)">
+            <rect x="0" y="40" width="26" height="150" fill="#0f5e9c"/><rect x="30" y="70" width="26" height="120" fill="#16c7ee"/><rect x="60" y="85" width="26" height="105" fill="#e8891c"/>
+            <rect x="140" y="60" width="26" height="130" fill="#0f5e9c"/><rect x="170" y="55" width="26" height="135" fill="#16c7ee"/><rect x="200" y="75" width="26" height="115" fill="#e8891c"/>
+            <rect x="280" y="90" width="26" height="100" fill="#0f5e9c"/><rect x="310" y="120" width="26" height="70" fill="#16c7ee"/><rect x="340" y="140" width="26" height="50" fill="#e8891c"/>
+            <rect x="420" y="120" width="26" height="70" fill="#0f5e9c"/><rect x="450" y="125" width="26" height="65" fill="#16c7ee"/><rect x="480" y="150" width="26" height="40" fill="#e8891c"/>
+            <g font-size="12" fill="#1d2733"><text x="8" y="206">Local 1</text><text x="148" y="206">Local 2</text><text x="288" y="206">Local 3</text><text x="405" y="206">Zona común</text></g>
+          </g></svg>
+        <div class="leyenda"><span><i style="background:#0f5e9c"></i>Presupuesto</span><span><i style="background:#16c7ee"></i>Comprometido</span><span><i style="background:#e8891c"></i>Pagado</span></div>
+      </div>
+      <div class="panel"><h3>Calendario de obra</h3>
+        <div class="gantt">
+          <div class="f">Preliminares</div><div class="f b"><span style="left:0;width:22%;background:#1b7f3b"></span></div>
+          <div class="f">Cimentación</div><div class="f b"><span style="left:18%;width:28%;background:#1b7f3b"></span></div>
+          <div class="f">Muros y castillos</div><div class="f b"><span style="left:40%;width:30%;background:#e8891c"></span></div>
+          <div class="f">Losa</div><div class="f b"><span style="left:62%;width:18%;background:#c62828"></span></div>
+          <div class="f">Instalaciones</div><div class="f b"><span style="left:55%;width:35%;background:#16c7ee"></span></div>
+          <div class="f">Acabados</div><div class="f b"><span style="left:78%;width:22%;background:#9aa7b5"></span></div>
+        </div>
+        <div class="leyenda"><span><i style="background:#1b7f3b"></i>Terminado</span><span><i style="background:#e8891c"></i>En curso</span><span><i style="background:#c62828"></i>Atrasado</span></div>
+      </div>
+    </div>
+    <div class="panel"><h3>Compras recientes</h3>
+      <table><thead><tr><th>Fecha</th><th>Proveedor</th><th>Concepto</th><th>Local</th><th class="n">Comprometido</th><th class="n">Recibido</th><th class="n">Pagado</th><th class="n">Por pagar</th><th>Estado</th></tr></thead>
+      <tbody>
+        <tr class="cap"><td colspan="9">Materiales</td></tr>
+        <tr><td>25/11</td><td>Ferretería Centro</td><td>Cemento gris (10 bultos)</td><td>Local 1</td><td class="n">$2,500.00</td><td class="n">$2,500.00</td><td class="n">$1,000.00</td><td class="n">$1,500.00</td><td><span class="tag t2">Pago parcial</span></td></tr>
+        <tr><td>02/11</td><td>Home Depot</td><td>Devolución kit de instalación</td><td>General</td><td class="n neg">−$258.72</td><td class="n neg">−$258.72</td><td class="n neg">−$258.72</td><td class="n">$0.00</td><td><span class="tag t1">Cerrada</span></td></tr>
+        <tr class="cap"><td colspan="9">Subcontratos</td></tr>
+        <tr><td>26/11</td><td>Herrería Las Terrazas</td><td>Base de tinaco</td><td>Zona común</td><td class="n">$3,360.00</td><td class="n">$0.00</td><td class="n">$2,500.00</td><td class="n">$860.00</td><td><span class="tag t3">Anticipo</span></td></tr>
+        <tr class="tot"><td colspan="4">Total</td><td class="n">$5,601.28</td><td class="n">$2,241.28</td><td class="n">$3,241.28</td><td class="n">$2,360.00</td><td></td></tr>
+      </tbody></table>
+    </div>
+  </div>
+</div>
+</div>
+</body></html>
