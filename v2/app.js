@@ -81,7 +81,7 @@ function menu() {
     h('button', { class: 'mic', title: 'Dictar compra', 'aria-label': 'Dictar compra', onclick: () => { est.dictar = true; ir('compra'); } }, ic('mic')),
     boton(['compra', 'Ticket']), boton(['corte', 'Corte']));
   const lado = [['inicio', 'Tablero', 'casa'], ['compra', 'Compras', 'ticket'], ['materiales', 'Materiales', 'mat'], ['pagos', 'Pagos a personas', 'pasar'], ['cajas', 'Cajas', 'caja'],
-    ['avance', 'Avance de obra', 'cal'], ['corte', 'Corte del día', 'tabla'], ['proyectos', 'Proyectos', 'casa']];
+    ['avance', 'Avance de obra', 'cal'], ['corte', 'Corte del día', 'tabla'], ['tareas', 'Tareas e incidencias', 'alerta'], ['proyectos', 'Proyectos', 'casa']];
   document.getElementById('side').replaceChildren(h('div', { class: 'logo' }, 'Control de Obra'),
     ...lado.map(([v, t, i]) => h('button', { class: est.vista === v ? 'on' : '', onclick: () => ir(v) }, ic(i), t)));
 }
@@ -253,7 +253,7 @@ async function pantallaInicio() {
 // Módulos de Inicio: 4 rectángulos que se despliegan. Sin pantalla todavía = "pronto".
 const MODULOS = [
   ['Control', [['Presupuesto vs. gasto real', 'generadores'], ['Materiales y compras', 'materiales'], ['Mano de obra y estimaciones', 'pagos']]],
-  ['Planeación', [['Cronograma de obra', 'avance'], ['Asignación de tareas', null], ['Bitácora e incidencias', null], ['Evidencia fotográfica', 'avance']]],
+  ['Planeación', [['Cronograma de obra', 'avance'], ['Asignación de tareas', 'tareas'], ['Bitácora e incidencias', 'tareas'], ['Evidencia fotográfica', 'avance']]],
   ['Documentación', [['Control de versiones', null], ['Anotaciones y visor', null], ['RFIs y cambios', null]]],
   ['Comunicación', [['Reportes automáticos', null], ['Canal con cliente', null], ['Sin conexión y permisos', null]]],
 ];
@@ -629,6 +629,49 @@ async function pantallaGeneradores() {
 }
 const cant_ = (x) => cant(x);
 
+// ───────── Tareas e incidencias (punch list) ─────────
+const ESTADOS_TAREA = { pendiente: 'Pendiente', en_curso: 'En curso', hecha: 'Hecha' };
+async function pantallaTareas() {
+  const pid = est.proyecto.id, verHechas = est.tabTareas === 'hechas';
+  const tareas = await q(sb.from('tareas_obra').select('*').eq('proyecto_id', pid).is('archivado_en', null).order('creado_en', { ascending: false }));
+  const msg = h('p', { class: 'error' });
+  const hacer = (fn) => async (ev) => {
+    msg.textContent = ''; ev.target.disabled = true;
+    try { await fn(); avisar('Guardado'); pantallaTareas(); } catch (e) { msg.textContent = mensaje(e); ev.target.disabled = false; }
+  };
+  const abiertas = tareas.filter((t) => t.estado !== 'hecha'), hoyS = hoy();
+  const vencida = (t) => t.estado !== 'hecha' && t.fecha_limite && t.fecha_limite < hoyS;
+  const orden = { alta: 0, media: 1, baja: 2 };
+  const lista = (verHechas ? tareas.filter((t) => t.estado === 'hecha') : abiertas.sort((a, b) => orden[a.prioridad] - orden[b.prioridad]));
+  const tarjeta = (t) => h('details', { class: 'per' },
+    h('summary', {}, h('span', { style: 'flex:1;min-width:0' }, h('span', { class: 'tag ' + (t.tipo === 'incidencia' ? 't3' : 't4') }, t.tipo === 'incidencia' ? 'Incidencia' : 'Tarea'), ' ', h('b', {}, t.titulo),
+      h('div', { class: 'mu' }, [t.responsable, t.fecha_limite ? 'para el ' + fechaCorta(t.fecha_limite) : null, vencida(t) ? 'VENCIDA' : null].filter(Boolean).join(' · '))),
+      h('span', { class: 'tag ' + ({ alta: 't3', media: 't2', baja: 't1' })[t.prioridad] }, t.prioridad)),
+    h('div', { class: 'det' }, t.notas ? h('p', { class: 'mu' }, t.notas) : null,
+      h('div', { class: 'opciones' }, Object.entries(ESTADOS_TAREA).map(([v, txt]) => h('button', { class: t.estado === v ? 'on' : '',
+        onclick: hacer(async () => { await q(sb.from('tareas_obra').update({ estado: v }).eq('id', t.id)); }) }, txt)))));
+  const tipo = h('select', {}, h('option', { value: 'tarea' }, 'Tarea'), h('option', { value: 'incidencia' }, 'Incidencia o pendiente'));
+  const titulo = h('input', { placeholder: 'Qué hay que hacer o qué pasó' }), resp = h('input', { placeholder: 'Responsable (opcional)' });
+  const prio = h('select', {}, h('option', { value: 'alta' }, 'Alta'), h('option', { value: 'media', selected: true }, 'Media'), h('option', { value: 'baja' }, 'Baja'));
+  const limite = h('input', { type: 'date' }), notas = h('input', { placeholder: 'Notas (opcional)' });
+  const t = (v, txt) => h('button', { class: (est.tabTareas || 'abiertas') === v ? 'on' : '', onclick: () => { est.tabTareas = v; pantallaTareas(); } }, txt);
+  pintar('Tareas e incidencias', est.proyecto.nombre,
+    h('div', { class: 'kpis' },
+      h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Pendientes'), h('div', { class: 'v' }, String(abiertas.length))),
+      h('div', { class: 'kpi rojo' }, h('div', { class: 't' }, 'Alta prioridad'), h('div', { class: 'v' }, String(abiertas.filter((x) => x.prioridad === 'alta').length))),
+      h('div', { class: 'kpi rojo' }, h('div', { class: 't' }, 'Vencidas'), h('div', { class: 'v' }, String(tareas.filter(vencida).length)))),
+    h('details', { class: 'per' }, h('summary', {}, h('b', { style: 'color:var(--nar)' }, '+ Nueva tarea o incidencia')),
+      h('div', { class: 'det' }, h('label', {}, 'Tipo', tipo), titulo, resp, h('div', { class: 'grid2' }, h('label', {}, 'Prioridad', prio), h('label', {}, 'Para cuándo', limite)), notas,
+        h('button', { class: 'btn', onclick: hacer(async () => {
+          if (!titulo.value.trim()) throw new Error('Escribe qué hay que hacer.');
+          await q(sb.from('tareas_obra').insert({ id: uuid(), empresa_id: est.empresa.id, proyecto_id: pid, tipo: tipo.value, titulo: titulo.value.trim(),
+            responsable: resp.value.trim() || null, prioridad: prio.value, fecha_limite: limite.value || null, notas: notas.value.trim() || null }));
+        }) }, 'Guardar'))),
+    msg,
+    h('div', { class: 'pestanas' }, t('abiertas', 'Abiertas'), t('hechas', 'Hechas')),
+    lista.length ? lista.map(tarjeta) : h('div', { class: 'c mu' }, verHechas ? 'Nada terminado todavía.' : 'Sin pendientes.'));
+}
+
 // Pantallas que todavía no existen: avisan en vez de fallar.
 const pantallaPronto = (titulo, texto) => async () => pintar(titulo, est.proyecto.nombre, h('div', { class: 'c' }, h('h3', {}, 'En construcción'), h('p', { class: 'mu' }, texto)));
 
@@ -889,7 +932,7 @@ async function pantallaProyectos() {
 }
 
 const PANTALLAS = { proyectos: pantallaProyectos, inicio: pantallaInicio, compra: pantallaCompra, materiales: pantallaMateriales, cajas: pantallaCajas,
-  corte: pantallaCorte, pagos: pantallaPagos,
+  corte: pantallaCorte, pagos: pantallaPagos, tareas: pantallaTareas,
   avance: pantallaAvance,
   generadores: pantallaGeneradores };
 

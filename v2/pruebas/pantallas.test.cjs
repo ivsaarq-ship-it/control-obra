@@ -9,7 +9,7 @@ window.__llamadas = [];
 window.__db = { empresas: [], proyectos: [], locales: [], cajas: [], proveedores: [], materiales: [], cambios: [], compra_lineas: [], conceptos_obra: [{ id: 'k1', proyecto_id: '*', nombre: 'Concreto', etapa: 'obra_negra', orden: 3 }], v_costo_etapa: [], v_costo_concepto: [],
   v_proyecto_finanzas: [], v_cajas_saldo: [], v_existencias: [], v_costo_local: [], v_compras_resumen: [],
   v_contratos_saldo: [], contratos_mano_obra: [], pagos_mano_obra: [], trabajadores: [], prestamos: [],
-  v_avance_concepto: [], v_avance_proyecto: [], avances_obra: [], presupuestos: [], partidas: [], v_partidas_detalle: [], generadores: [], insumos_apu: [], pagos: [], v_prestamos_saldo: [], fotos_obra: [] };
+  v_avance_concepto: [], v_avance_proyecto: [], avances_obra: [], presupuestos: [], partidas: [], v_partidas_detalle: [], generadores: [], insumos_apu: [], pagos: [], v_prestamos_saldo: [], fotos_obra: [], tareas_obra: [] };
 window.__sesion = window.__sesionInicial;
 function consulta(tabla) {
   let filas = () => (window.__db[tabla] || []).slice(), filtros = [], unico = false, ins = null, upd = null;
@@ -118,8 +118,8 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   ok((await p.locator('nav#nav button').allInnerTexts()).map((t) => t.trim()).join('|') === 'Inicio|Avance||Ticket|Corte', 'barra de abajo: Inicio, Avance, micrófono, Ticket, Corte');
   // Módulos: 4 rectángulos que se despliegan.
   ok(await p.locator('.mod summary').count() === 4, 'módulos: Control, Planeación, Documentación, Comunicación');
-  await p.click('summary:has-text("Planeación")');
-  ok(await p.isVisible('text=Asignación de tareas · pronto'), 'módulo se despliega y marca lo pendiente como "pronto"');
+  await p.click('summary:has-text("Documentación")');
+  ok(await p.isVisible('text=Control de versiones · pronto'), 'módulo se despliega y marca lo pendiente como "pronto"');
   // Corte del día y botón atrás.
   await p.evaluate(() => { window.__db.v_compras_resumen.push({ compra_id: 'c3', proyecto_id: window.__db.proyectos[0].id, proveedor_id: 'pv1', fecha: new Date().toLocaleDateString('en-CA'), comprometido: 800, pagado: 500, por_pagar: 300 }); });
   await p.click('nav >> text=Corte');
@@ -276,6 +276,18 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   await p.waitForTimeout(300);
   const ups = await p.evaluate(() => window.__llamadas.filter((x) => x[0] === 'update' && x[1] === 'partidas').map((x) => x[2]));
   ok(ups.some((u) => u.cantidad === 32.5) && ups.some((u) => u.precio_unitario === 321), 'generadores: pasa 32.5 m² como cantidad y $321 como precio unitario');
+  // 6e. Tareas e incidencias.
+  await p.evaluate(() => { window.__db.tareas_obra.push({ id: 't1', proyecto_id: window.__db.proyectos[0].id, tipo: 'incidencia', titulo: 'Fuga en baño', responsable: 'Plomero',
+    prioridad: 'alta', estado: 'pendiente', fecha_limite: '2020-01-01', archivado_en: null }); });
+  await p.click('nav >> text=Inicio'); await p.click('summary:has-text("Planeación")'); await p.click('.mod button:has-text("Asignación de tareas")');
+  await p.waitForSelector('text=Fuga en baño');
+  ok(await p.isVisible('text=VENCIDA') && (await p.textContent('.kpis')).includes('1'), 'tareas: incidencia vencida y de alta prioridad se marca');
+  await p.click('summary:has-text("Fuga en baño")'); await p.click('.per[open] .opciones button:has-text("Hecha")');
+  await p.waitForTimeout(300);
+  ok(await p.evaluate(() => window.__llamadas.some((x) => x[0] === 'update' && x[1] === 'tareas_obra' && x[2].estado === 'hecha')), 'tareas: se marca como hecha');
+  await p.click('summary:has-text("Nueva tarea")'); await p.fill('input[placeholder="Qué hay que hacer o qué pasó"]', 'Comprar tinaco');
+  await p.click('.per[open] button:has-text("Guardar")'); await p.waitForTimeout(300);
+  ok(await p.evaluate(() => window.__llamadas.some((x) => x[0] === 'insert' && x[1] === 'tareas_obra' && x[2][0].titulo === 'Comprar tinaco' && x[2][0].prioridad === 'media')), 'tareas: nueva tarea con prioridad media por defecto');
   await p.close();
 
   // 7. Voz: llena el borrador y NO guarda.
