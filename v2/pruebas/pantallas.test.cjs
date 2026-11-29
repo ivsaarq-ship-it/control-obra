@@ -80,7 +80,7 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
     window.__db.v_proyecto_finanzas.push({ proyecto_id: pr.id, pagado: 5400, por_pagar: -200, comprometido: 5200, recibido: 5000, presupuesto_base: 0, cambios_aprobados: 0, cambios_pendientes: 0, presupuesto_vigente: 0 });
     window.__db.v_cajas_saldo.push({ empresa_id: e.id, caja_id: window.__db.cajas[0].id, nombre: 'Caja grande', tipo: 'grande', saldo: -400 });
   });
-  await p.click('nav >> text=Cajas'); await p.click('nav >> text=Inicio');
+  await p.click('nav >> text=Corte'); await p.click('nav >> text=Inicio');
   await p.waitForSelector('text=Requiere tu atención');
   ok(await p.locator('.neg', { hasText: '−$200.00' }).count() === 1, 'por pagar negativo se ve en rojo (−$200.00)');
   ok(await p.locator('.neg', { hasText: '−$400.00' }).count() === 1, 'caja en negativo se ve en rojo (−$400.00)');
@@ -93,8 +93,8 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
       { compra_id: 'c2', proyecto_id: pr.id, proveedor_id: 'pv1', fecha: '2026-11-02', comprometido: -258.72, recibido: -258.72, pagado: -258.72, por_pagar: 0, anticipo_sin_recibir: 0 });
     window.__db.compra_lineas.push({ compra_id: 'c1', descripcion: 'Cemento gris', local_id: null }, { compra_id: 'c2', descripcion: 'Devolución kit', local_id: null });
   });
-  await p.click('nav >> text=Cajas'); await p.click('nav >> text=Inicio');
-  await p.click('nav >> text=Cajas'); await p.click('nav >> text=Inicio');
+  await p.click('nav >> text=Corte'); await p.click('nav >> text=Inicio');
+  await p.click('nav >> text=Corte'); await p.click('nav >> text=Inicio');
   await p.waitForSelector('text=Costo por m² de construcción');
   ok(await p.isVisible('text=Pagado por m²'), 'costo por m²: con 200 m² muestra pagado por m²');
   ok(await p.isVisible('text=1 cambio(s) por aprobar') && await p.isVisible('text=1 compra(s) por pagar'), 'alertas reales: cambios por aprobar y compras por pagar');
@@ -105,7 +105,22 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
     await p.setViewportSize({ width: 390, height: 844 });
   }
 
-  await p.click('.tile:has-text("Proyectos")');
+  // Barra de abajo: solo texto (Inicio, Avance, micrófono, Ticket, Corte).
+  ok((await p.locator('nav#nav button').allInnerTexts()).map((t) => t.trim()).join('|') === 'Inicio|Avance||Ticket|Corte', 'barra de abajo: Inicio, Avance, micrófono, Ticket, Corte');
+  // Módulos: 4 rectángulos que se despliegan.
+  ok(await p.locator('.mod summary').count() === 4, 'módulos: Control, Planeación, Documentación, Comunicación');
+  await p.click('summary:has-text("Planeación")');
+  ok(await p.isVisible('text=Cronograma de obra · pronto'), 'módulo se despliega y marca lo pendiente como "pronto"');
+  // Corte del día y botón atrás.
+  await p.evaluate(() => { window.__db.v_compras_resumen.push({ compra_id: 'c3', proyecto_id: window.__db.proyectos[0].id, proveedor_id: 'pv1', fecha: new Date().toLocaleDateString('en-CA'), comprometido: 800, pagado: 500, por_pagar: 300 }); });
+  await p.click('nav >> text=Corte');
+  await p.waitForSelector('text=Compras de hoy');
+  ok(await p.isVisible('text=Ferretería Centro') && (await p.textContent('.kpis')).includes('$800.00'), 'corte del día: suma solo las compras de hoy ($800)');
+  await p.goBack();
+  await p.waitForSelector('text=Requiere tu atención');
+  ok(await p.isVisible('text=Registrar compra / ticket'), 'atrás regresa a Inicio en vez de salir de la app');
+
+  await p.selectOption('#titulo select', '+');
   await p.waitForSelector('text=Nuevo proyecto u obra');
   ok(await p.isVisible('text=Guardar cambios'), 'proyectos: se ve la lista con m² editables');
   await p.click('nav >> text=Inicio');
@@ -135,7 +150,7 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
     window.__db.materiales.push({ id: 'm1', empresa_id: e.id, nombre: 'Cemento', unidad: 'bulto' });
     window.__db.v_existencias.push({ proyecto_id: pr.id, local_id: l1.id, material_id: 'm1', comprado: 10, recibido_neto: 10, consumido: 0, merma: 0, existencia: 10 });
   });
-  await p.click('nav >> text=Materiales');
+  await p.click('summary:has-text("Control")'); await p.click('.mod button:has-text("Materiales y compras")');
   await p.waitForSelector('td:has-text("Cemento")');
   await p.click('td:has-text("Cemento")');
   await p.fill('input[placeholder="Cantidad"]', '3');
@@ -144,7 +159,7 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   const mov = await p.evaluate(() => window.__llamadas.find((x) => x[1] === 'movimientos_inventario'));
   ok(mov && mov[2][0].tipo === 'consumo' && mov[2][0].cantidad === 3, 'materiales: usar 3 bultos queda como consumo');
   // 6. Cajas: meter dinero.
-  await p.click('nav >> text=Cajas');
+  await p.click('nav >> text=Inicio'); await p.click('.rap:has-text("Pagos")');
   await p.waitForSelector('text=Meter dinero (capital o préstamo)');
   await p.fill('input[placeholder="Monto"]', '50000');
   await p.click('button:has-text("Meter dinero")');

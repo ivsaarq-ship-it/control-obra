@@ -74,19 +74,25 @@ async function cargarContexto() {
 }
 
 function menu() {
-  const op = [['inicio', 'Inicio', 'casa'], ['compra', 'Compras', 'ticket'], ['materiales', 'Materiales', 'mat'], ['cajas', 'Cajas', 'caja'], ['proyectos', 'Proyectos', 'casa']];
-  const boton = ([v, t, i]) => h('button', { class: est.vista === v ? 'on' : '', onclick: () => ir(v) }, ic(i), t);
+  // Barra de abajo: solo texto, igual en todas las pantallas.
+  const boton = ([v, t]) => h('button', { class: est.vista === v ? 'on' : '', onclick: () => ir(v) }, t);
   $nav.hidden = false;
-  $nav.replaceChildren(boton(op[0]), boton(op[1]),
-    h('button', { class: 'mic', title: 'Dictar compra', onclick: () => { est.dictar = true; ir('compra'); } }, ic('mic')),
-    boton(op[2]), boton(op[3]));  // Proyectos: en el menú lateral, el selector y los módulos
+  $nav.replaceChildren(boton(['inicio', 'Inicio']), boton(['avance', 'Avance']),
+    h('button', { class: 'mic', title: 'Dictar compra', 'aria-label': 'Dictar compra', onclick: () => { est.dictar = true; ir('compra'); } }, ic('mic')),
+    boton(['compra', 'Ticket']), boton(['corte', 'Corte']));
+  const lado = [['inicio', 'Tablero', 'casa'], ['compra', 'Compras', 'ticket'], ['materiales', 'Materiales', 'mat'], ['cajas', 'Cajas', 'caja'],
+    ['avance', 'Avance de obra', 'cal'], ['corte', 'Corte del día', 'tabla'], ['proyectos', 'Proyectos', 'casa']];
   document.getElementById('side').replaceChildren(h('div', { class: 'logo' }, 'Control de Obra'),
-    ...op.map(([v, t, i]) => h('button', { class: est.vista === v ? 'on' : '', onclick: () => ir(v) }, ic(i), v === 'inicio' ? 'Tablero' : t)));
+    ...lado.map(([v, t, i]) => h('button', { class: est.vista === v ? 'on' : '', onclick: () => ir(v) }, ic(i), t)));
 }
-async function ir(vista) {
+// "Atrás" del celular regresa a la pantalla anterior en vez de salir de la app.
+async function ir(vista, desdeAtras) {
+  if (!PANTALLAS[vista]) vista = 'inicio';
+  if (!desdeAtras && est.vista !== vista) history.pushState({ vista }, '');
   est.vista = vista; menu();
   try { await PANTALLAS[vista](); } catch (e) { pintar('Control de Obra', '', h('p', { class: 'error' }, mensaje(e))); }
 }
+window.addEventListener('popstate', (e) => { if (est.empresa) ir((e.state && e.state.vista) || 'inicio', true); });
 
 // ───────── Entrar ─────────
 function pantallaEntrar() {
@@ -163,6 +169,11 @@ async function pantallaInicio() {
   const kpi = (t, v, ayuda, cls = '', barra = null) => h('div', { class: 'kpi ' + cls }, h('div', { class: 't' }, t), h('div', { class: 'v' }, dinero(v)),
     barra != null ? h('div', { class: 'barra' }, h('i', { style: `width:${Math.max(0, Math.min(100, barra))}%` })) : null, ayuda ? h('div', { class: 't' }, ayuda) : null);
   const vigente = n(f.presupuesto_vigente), disponible = vigente - n(f.comprometido);
+  // Avance de obra: rojo → naranja → amarillo → verde. Se llena cuando exista el registro de avance.
+  const avance = 0;
+  const colorAvance = avance < 25 ? 'var(--rojo)' : avance < 50 ? 'var(--nar)' : avance < 75 ? '#d4a106' : 'var(--verde)';
+  const kpiAvance = h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Avance de obra'), h('div', { class: 'v', style: `color:${colorAvance}` }, avance + '%'),
+    h('div', { class: 'barra' }, h('i', { style: `width:${avance}%;background:${colorAvance}` })), h('div', { class: 't' }, 'sin registros aún'));
 
   // Lo que requiere atención (todo sale de datos reales).
   const alertas = [];
@@ -207,15 +218,16 @@ async function pantallaInicio() {
   pintar(selProy, est.empresa.nombre,
     h('div', { class: 'kpis' },
       kpi('Presupuesto vigente', vigente, `Base ${fmt(f.presupuesto_base)} + cambios ${fmt(f.cambios_aprobados)}`, 'solo-pc'),
-      kpi('Comprometido', f.comprometido, 'Compras y contratos'),
-      kpi('Invertido (pagado)', f.pagado, vigente > 0 ? 'de ' + fmt(vigente) : 'Dinero que salió', '', vigente > 0 ? (100 * n(f.pagado)) / vigente : null),
-      kpi('Por pagar', f.por_pagar, n(f.por_pagar) < 0 ? 'Pagaste de más' : `${porPagar.length} compra(s)`),
+      kpiAvance,
+      h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Costo por m²'), h('div', { class: 'v' }, m2 > 0 ? dinero(n(f.comprometido) / m2) : '—'),
+        h('div', { class: 't' }, m2 > 0 ? 'se actualiza con cada compra' : 'captura m² en Proyectos')),
+      kpi('Por pagar', f.por_pagar, n(f.por_pagar) < 0 ? 'Pagaste de más' : `${porPagar.length} compra(s)`, n(f.por_pagar) > 0 ? 'rojo' : ''),
       kpi('Disponible del presupuesto', disponible, disponible < 0 ? 'Te pasaste' : 'Presupuesto − comprometido', 'solo-pc')),
     h('button', { class: 'btn', onclick: () => ir('compra') }, ic('ticket'), 'Registrar compra / ticket'),
-    h('div', { class: 'rapidas solo-cel' },
-      h('div', { class: 'rap', onclick: () => ir('materiales') }, ic('mat'), 'Usar material'),
-      h('div', { class: 'rap', onclick: () => ir('cajas') }, ic('pasar'), 'Mover dinero'),
-      h('div', { class: 'rap', onclick: () => { est.dictar = true; ir('compra'); } }, ic('mic'), 'Dictar compra')),
+    h('div', { class: 'rapidas' },
+      h('div', { class: 'rap', onclick: () => ir('cajas') }, h('b', { class: 'signo' }, '$'), 'Pagos'),
+      h('div', { class: 'rap', onclick: () => ir('generadores') }, ic('tabla'), 'Generadores'),
+      h('div', { class: 'rap', onclick: () => ir('avance') }, ic('cal'), 'Avance de obra')),
     h('div', { class: 'sec' }, 'Requiere tu atención'),
     alertas.length ? alertas.map(([cl, t, d, v]) => h('div', { class: 'al ' + cl, onclick: () => ir(v) }, ic('alerta'), t, h('span', { class: 'd' }, d)))
       : h('div', { class: 'al ok' }, ic('ok'), 'Todo en orden'),
@@ -228,12 +240,36 @@ async function pantallaInicio() {
     compras.length ? h('div', { class: 'c solo-cel' }, h('h3', {}, 'Últimas compras'),
       compras.slice(0, 5).map((c) => h('div', { class: 'mov' }, h('span', {}, linea1(c.compra_id).descripcion || '—', h('div', { class: 'mu' }, prov[c.proveedor_id] || '')), dinero(c.comprometido)))) : null,
     h('div', { class: 'sec' }, 'Módulos'),
-    h('div', { class: 'tiles' },
-      h('div', { class: 'tile', onclick: () => ir('compra') }, ic('ticket'), 'Compras'),
-      h('div', { class: 'tile', onclick: () => ir('materiales') }, ic('mat'), 'Materiales'),
-      h('div', { class: 'tile', onclick: () => ir('cajas') }, ic('caja'), 'Cajas'),
-      h('div', { class: 'tile', onclick: () => ir('proyectos') }, ic('casa'), 'Proyectos')));
+    h('div', { class: 'modulos' }, MODULOS.map(([t, items]) => h('details', { class: 'mod' }, h('summary', {}, t),
+      h('div', {}, items.map(([nom, v]) => v ? h('button', { onclick: () => ir(v) }, nom) : h('span', { class: 'pronto' }, nom, ' · pronto')))))));
 }
+
+// Módulos de Inicio: 4 rectángulos que se despliegan. Sin pantalla todavía = "pronto".
+const MODULOS = [
+  ['Control', [['Presupuesto vs. gasto real', null], ['Materiales y compras', 'materiales'], ['Mano de obra y estimaciones', 'cajas']]],
+  ['Planeación', [['Cronograma de obra', null], ['Asignación de tareas', null], ['Bitácora e incidencias', null], ['Evidencia fotográfica', null]]],
+  ['Documentación', [['Control de versiones', null], ['Anotaciones y visor', null], ['RFIs y cambios', null]]],
+  ['Comunicación', [['Reportes automáticos', null], ['Canal con cliente', null], ['Sin conexión y permisos', null]]],
+];
+
+// ───────── Corte del día ─────────
+async function pantallaCorte() {
+  const dia = hoy();
+  const compras = await q(sb.from('v_compras_resumen').select('*').eq('proyecto_id', est.proyecto.id).eq('fecha', dia));
+  const provs = compras.length ? await q(sb.from('proveedores').select('id,nombre').eq('empresa_id', est.empresa.id)) : [];
+  const prov = Object.fromEntries(provs.map((p) => [p.id, p.nombre]));
+  const suma = (k) => compras.reduce((s, c) => s + n(c[k]), 0);
+  const caja = (t, v) => h('div', { class: 'kpi' }, h('div', { class: 't' }, t), h('div', { class: 'v' }, dinero(v)));
+  pintar('Corte del día', est.proyecto.nombre + ' · ' + dia.split('-').reverse().join('/'),
+    h('div', { class: 'kpis' }, caja('Gastado hoy', suma('comprometido')), caja('Pagado hoy', suma('pagado')), caja('Quedó por pagar', suma('por_pagar'))),
+    h('div', { class: 'c' }, h('h3', {}, 'Compras de hoy'),
+      compras.length ? compras.map((c) => h('div', { class: 'mov' }, h('span', {}, prov[c.proveedor_id] || 'Sin proveedor', c.folio ? h('div', { class: 'mu' }, 'Folio ' + c.folio) : null), dinero(c.comprometido)))
+        : h('p', { class: 'mu' }, 'Hoy no hay compras registradas.')),
+    h('p', { class: 'mu' }, 'Por ahora el corte suma compras. Los pagos a trabajadores entran cuando esté el módulo de Personas.'));
+}
+
+// Pantallas que todavía no existen: avisan en vez de fallar.
+const pantallaPronto = (titulo, texto) => async () => pintar(titulo, est.proyecto.nombre, h('div', { class: 'c' }, h('h3', {}, 'En construcción'), h('p', { class: 'mu' }, texto)));
 
 // ───────── Compra rápida (con voz como borrador) ─────────
 const compraNueva = () => ({ id: uuid(), fecha: hoy(), proveedor_nombre: '', precios_incluyen_iva: true, ya_llego: null, pago: null,
@@ -484,7 +520,10 @@ async function pantallaProyectos() {
     msg);
 }
 
-const PANTALLAS = { proyectos: pantallaProyectos, inicio: pantallaInicio, compra: pantallaCompra, materiales: pantallaMateriales, cajas: pantallaCajas };
+const PANTALLAS = { proyectos: pantallaProyectos, inicio: pantallaInicio, compra: pantallaCompra, materiales: pantallaMateriales, cajas: pantallaCajas,
+  corte: pantallaCorte,
+  avance: pantallaPronto('Avance de obra', 'Aquí irán el calendario de obra, el avance por concepto y las fotos de avance.'),
+  generadores: pantallaPronto('Generadores', 'Aquí irán los conceptos con su desglose (cantidad, unidad, precio unitario e importe).') };
 
 // Primera vez: entra directo con un proyecto de prueba (se cambia o archiva después en Proyectos).
 async function crearPrueba() {

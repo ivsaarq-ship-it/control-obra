@@ -19,7 +19,8 @@ body { margin:0; font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-seri
 svg.i { width:22px; height:22px; stroke:currentColor; fill:none; stroke-width:1.8; flex:none; }
 /* Estructura: celular con barra abajo; computadora con menú lateral */
 #side { display:none; }
-#enc { background:linear-gradient(135deg,var(--azul),var(--azul2)); color:#fff; padding:16px 16px 50px; }
+#enc { background:linear-gradient(135deg,var(--azul),var(--azul2)); color:#fff; padding:16px 16px 50px; position:relative; isolation:isolate; overflow:hidden; }
+#enc .obra { position:absolute; right:0; top:0; height:100%; width:auto; max-width:100%; z-index:-1; pointer-events:none; opacity:.4; }
 #enc .emp { font-size:13px; opacity:.85; } #enc h1 { margin:2px 0 0; font-size:21px; }
 #enc select { margin-top:6px; width:100%; padding:10px; border-radius:10px; border:0; font:600 15px system-ui; color:#1d2733; background:#f2f4f7; }
 main { max-width:1180px; margin:-36px auto 0; padding:0 12px 96px; display:grid; gap:12px; position:relative; }
@@ -59,6 +60,18 @@ nav#nav .mic svg { width:26px; height:26px; }
 @media (prefers-color-scheme: dark) { .rap, .tile { color:#7fc4f7; } }
 .tile svg.i { width:34px; height:34px; } .tiles { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
 @media (min-width:900px) { .tiles { grid-template-columns:repeat(6,1fr); } }
+.kpi.rojo .v { color:var(--rojo); }
+.signo { font-size:24px; line-height:34px; }
+.modulos { display:grid; grid-template-columns:1fr 1fr; gap:10px; align-items:start; }
+@media (min-width:900px) { .modulos { grid-template-columns:repeat(4,1fr); } }
+.mod { background:var(--tarjeta); border:1px solid var(--borde); border-radius:14px; box-shadow:0 1px 4px #0001; overflow:hidden; }
+.mod summary { list-style:none; cursor:pointer; padding:20px 10px; text-align:center; color:var(--azul); font-weight:800; }
+.mod summary::-webkit-details-marker { display:none; }
+.mod > div { display:grid; border-top:1px solid var(--borde); }
+.mod button, .mod .pronto { border:0; background:none; text-align:left; padding:10px 12px; font:inherit; font-size:13px; color:var(--texto); border-bottom:1px solid var(--borde); cursor:pointer; }
+.mod .pronto { color:var(--mu); cursor:default; }
+@media (prefers-color-scheme: dark) { .mod summary { color:#7fc4f7; } }
+nav#nav button { font-size:12px; }
 .sec { margin:6px 2px -4px; font-size:12px; font-weight:800; color:var(--mu); letter-spacing:.04em; text-transform:uppercase; }
 .al { display:flex; gap:10px; align-items:center; background:var(--tarjeta); border:1px solid var(--borde); border-left:5px solid var(--rojo); border-radius:12px; padding:10px 12px; font-size:14px; cursor:pointer; }
 .al.am { border-left-color:var(--nar); } .al.ok { border-left-color:var(--verde); cursor:default; } .al .d { margin-left:auto; font-weight:800; }
@@ -93,10 +106,15 @@ tr.tot td { background:var(--amarillo); color:#111; font-weight:800; }
  <symbol id="i-alerta" viewBox="0 0 24 24"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/></symbol>
  <symbol id="i-ok" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></symbol>
  <symbol id="i-pasar" viewBox="0 0 24 24"><path d="M4 8h14l-4-4M20 16H6l4 4"/></symbol>
+ <symbol id="i-tabla" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16"/></symbol>
+ <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol>
 </svg>
 <aside id="side"></aside>
 <div>
-  <header id="enc"><div class="emp" id="sub"></div><h1 id="titulo">Control de Obra</h1></header>
+  <header id="enc">
+    <svg class="obra" aria-hidden="true" viewBox="0 0 390 200" preserveAspectRatio="xMaxYMid meet" fill="none" stroke="#e5e9ee" stroke-width="2" stroke-linecap="round"><path d="M250 160V70M277 160V70M304 160V70M331 160V70M250 70H331M250 100H331M250 130H331M250 160H331"/><path d="M250 100L277 70M304 130L331 100" stroke-width="1.2"/><path d="M350 175V22M360 175V22M350 40L360 30M350 60L360 50M350 80L360 70M350 100L360 90M350 120L360 110M350 140L360 130"/><path d="M200 22H385M200 30H360M220 22L230 30M260 22L270 30M300 22L310 30M340 22L350 30M355 22V8L385 22M355 8L210 22"/><rect x="372" y="22" width="12" height="8" fill="#e5e9ee"/><path d="M240 30V58M236 58H244M240 58L222 61M240 58L258 61"/><rect x="218" y="61" width="44" height="5" fill="#e5e9ee" stroke="none"/><path d="M0 175H390" stroke-width="1.5"/><path d="M15 175V155H60V175M15 165H60M27 155V165M38 165V175M49 155V165"/><circle cx="70" cy="140" r="4"/><path d="M70 144V160M70 160L65 174M70 160L75 174M70 150L60 156"/><path d="M95 175V166H130V175"/><circle cx="112" cy="141" r="4"/><path d="M112 145V155M112 155L108 166M112 155L116 166M112 150L124 160"/><path d="M140 172H228M210 150H228V172H210Z"/><circle cx="155" cy="172" r="6"/><circle cx="190" cy="172" r="6"/><circle cx="218" cy="172" r="6"/><ellipse cx="175" cy="152" rx="28" ry="13" transform="rotate(-15 175 152)"/><path d="M160 145L168 162M178 141L186 158M146 158L128 166"/></svg>
+    <div class="emp" id="sub"></div><h1 id="titulo">Control de Obra</h1>
+  </header>
   <main id="app"><div class="c"><p class="mu">Cargando…</p></div></main>
 </div>
 <nav id="nav" hidden></nav>
