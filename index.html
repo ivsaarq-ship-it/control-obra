@@ -108,6 +108,19 @@ th { color:var(--tenue); font-weight:600; font-size:11px; } td:first-child, th:f
   .btn:hover, .obra-sel:hover { filter:brightness(.96); }
   #portada img { max-width:720px; }
 }
+.fila-obra { display:flex; gap:8px; align-items:stretch; }
+.fila-obra > .btn:first-child, .fila-obra > input { flex:1; min-width:0; }
+.fila-obra .lapiz { flex:0 0 auto; width:auto; padding:0 14px; }
+/* Obras como fichas arriba */
+.obras-barra { display:flex; gap:6px; align-items:flex-start; position:relative; z-index:1; max-width:100%; margin-bottom:4px; }
+.obras-fichas { display:flex; flex-wrap:wrap; gap:6px; max-height:28px; overflow:hidden; min-width:0; }
+.obras-fichas.abierta { max-height:none; }
+.obra-chip, .obras-flecha { background:#ffffff59; color:inherit; border:0; border-radius:14px; padding:0 10px; height:28px; font-size:13px; font-weight:600; white-space:nowrap; cursor:pointer; }
+.obra-chip.on { background:var(--ivsa-txt); color:#fff; }
+.obras-flecha, .obra-mas, .obra-editar { flex:0 0 auto; padding:0 9px; }
+@media (min-width:900px) { .obra-chip:hover, .obras-flecha:hover { filter:brightness(.96); } }
+.toca { cursor:pointer; }
+.btn.rojo-lleno { background:#c62828; color:#fff; } .btn.rojo-lleno:disabled, .btn.o2.rojo:disabled { opacity:.45; }
 </style>
 <script>// id: core.configuracion · tipo: parametro_negocio · módulo: core · deps: ninguna
 // Valores del proyecto Supabase. La clave "anon" es pública por diseño; la seguridad real la da RLS.
@@ -118,7 +131,7 @@ window.CONFIG = {
   minutosBloqueoInactividad: 15,   // 15 min sin usar la app (abierta o cerrada): pide huella o PIN
 };
 </script>
-<script data-version="1.6.0-20261128215610">// id: core.vigia · tipo: proceso_base · módulo: core · deps: core.configuracion
+<script data-version="1.6.0-20261129004507">// id: core.vigia · tipo: proceso_base · módulo: core · deps: core.configuracion
 // Si la app no arranca: muestra qué pasó con botón "Reparar" (borra caché y recarga) y avisa el error al servidor
 // (tabla errores_app) para poder arreglarlo sin pedirle nada al dueño. Se repara sola 1 vez por versión.
 (function (raiz) {
@@ -599,16 +612,48 @@ window.crearClienteSupabase = function (cfg) {
       const cerrar = () => capa.remove();
       const capa = h('div', { class: 'capa-voz', role: 'dialog', 'aria-label': 'Elegir obra', onclick: (e) => { if (e.target === capa) cerrar(); } },
         h('div', { class: 'c form hoja-obras' }, h('div', { class: 'lbl' }, '¿En qué obra trabajas?'),
-          obras.map((o) => h('button', { class: 'btn ' + (o.id === ctx.obra.id ? '' : 'o2'), onclick: () => { cerrar(); ctx.usarObra(o); ir(MENU.some((m) => m[0] === vista) ? vista : 'inicio'); aviso('Ahora en: ' + o.nombre); } }, (o.id === ctx.obra.id ? '✓ ' : '') + o.nombre)),
+          obras.map((o) => {
+            const fila = h('div', { class: 'fila-obra' },
+              h('button', { class: 'btn ' + (o.id === ctx.obra.id ? '' : 'o2'), onclick: () => { cerrar(); ctx.usarObra(o); ir(MENU.some((m) => m[0] === vista) ? vista : 'inicio'); aviso('Ahora en: ' + o.nombre); } }, (o.id === ctx.obra.id ? '✓ ' : '') + o.nombre),
+              h('button', { class: 'btn lig lapiz', 'aria-label': 'Cambiar nombre de ' + o.nombre, title: 'Cambiar nombre', onclick: () => editar() }, '✏️'));
+            // Cambiar el nombre ahí mismo.
+            function editar() {
+              const campo = h('input', { name: 'nombreObra', value: o.nombre, 'aria-label': 'Nombre de la obra' });
+              const guardar = async () => {
+                const nombre = campo.value.trim(); if (!nombre) { campo.focus(); return; }
+                if (nombre !== o.nombre) { await datos.cambiar('obras', o.id, { nombre }); o.nombre = nombre; obrasLista = null; if (o.id !== ctx.obra.id) ir(vista, params); if (o.id === ctx.obra.id) { ctx.obra.nombre = nombre; ir(vista, params); } aviso('Nombre guardado'); }
+                cerrar(); abrirObras();
+              };
+              campo.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); guardar(); } });
+              fila.replaceChildren(campo, h('button', { class: 'btn lapiz', onclick: guardar }, 'Guardar'));
+              campo.focus(); campo.select();
+            }
+            return fila;
+          }),
           h('button', { class: 'btn lig', onclick: () => { cerrar(); ir('obra', { nueva: true }); } }, '+ Nueva obra')));
       document.body.append(capa);
     }
     // Teclado (escritorio): Esc cierra ventanas y el menú del +.
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { document.querySelectorAll('.capa-voz').forEach((x) => x.remove()); menuFab.hidden = true; } });
-    ctx.usarObra = (o) => { ctx.obra = o; ctx.olvidar(); try { localStorage.setItem('obraActiva', o.id); } catch (e) { /* sin almacenamiento */ } };
+    // Arriba: las obras como fichas; la abierta va primero y resaltada. ▾ si no caben. + nueva, ✏️ editar nombres.
+    let obrasLista = null, revisar = false; // revisar: al cambiar de pantalla vuelve a traer la lista (por si se creó una obra en otro equipo)
+    function fichasObras() {
+      // No espera al servidor: pinta con lo que tiene y, si falta la lista, la trae y vuelve a pintar.
+      if (!obrasLista || revisar) { revisar = false; obrasLista = obrasLista || []; datos.listar('obras', {}, ['creado']).then((xs) => { obrasLista = xs || []; const b = top.querySelector('.obras-barra'), antes = b ? b.textContent : ''; if (b && ctx.obra) { const n = fichasObras(); if (n.textContent !== antes) b.replaceWith(n); } }).catch(() => { obrasLista = null; }); }
+      const lista = [ctx.obra, ...(obrasLista || []).filter((o) => o.id !== ctx.obra.id)];
+      const fichas = h('div', { class: 'obras-fichas', role: 'group', 'aria-label': 'Obras' },
+        lista.map((o) => h('button', { class: 'obra-chip' + (o.id === ctx.obra.id ? ' on' : ''), 'aria-pressed': String(o.id === ctx.obra.id),
+          onclick: () => { if (o.id === ctx.obra.id) return; ctx.usarObra(o); ir(MENU.some((m) => m[0] === vista) ? vista : 'inicio'); aviso('Ahora en: ' + o.nombre); } }, o.nombre)));
+      const flecha = h('button', { class: 'obras-flecha', hidden: true, 'aria-label': 'Ver más obras', onclick: () => { const a = fichas.classList.toggle('abierta'); flecha.textContent = a ? '▴' : '▾'; } }, '▾');
+      requestAnimationFrame(() => { flecha.hidden = fichas.scrollHeight <= fichas.clientHeight + 2; });
+      return h('div', { class: 'obras-barra' }, fichas, flecha,
+        h('button', { class: 'obra-chip obra-mas', 'aria-label': 'Nueva obra', title: 'Nueva obra', onclick: () => ir('obra', { nueva: true }) }, '+'),
+        h('button', { class: 'obra-chip obra-editar', 'aria-label': 'Editar nombres de obras', title: 'Editar nombres', onclick: abrirObras }, '✏️'));
+    }
+    ctx.usarObra = (o) => { ctx.obra = o; ctx.olvidar(); obrasLista = null; try { localStorage.setItem('obraActiva', o.id); } catch (e) { /* sin almacenamiento */ } };
 
     async function ir(v, p) {
-      vista = v; params = p || {}; menuFab.hidden = true; cuerpo.dataset.vista = v;
+      vista = v; params = p || {}; menuFab.hidden = true; cuerpo.dataset.vista = v; revisar = true;
       const base = v === 'conceptos_importar' ? 'conceptos' : v === 'gasto_nuevo' || v === 'gastos_importar' ? 'gastos' : ['reporte', 'sueldos', 'bitacora', 'calendario', 'fotos', 'estimaciones', 'obra', 'caja'].includes(v) ? 'mas' : v;
       nav.querySelectorAll('[data-ir]').forEach((b) => b.classList.toggle('on', b.dataset.ir === base));
       if (!ctx.obra && v !== 'obra') { vista = 'obra'; params = { nueva: true }; }
@@ -618,7 +663,7 @@ window.crearClienteSupabase = function (cfg) {
       cuerpo.replaceChildren(h('p', { class: 'vacio' }, 'Cargando…'));
       try {
         const r = await pantalla(ctx, params);
-        top.replaceChildren(...[grua, ctx.obra ? h('button', { class: 'obra-sel', 'aria-label': 'Cambiar de obra', onclick: abrirObras }, ctx.obra.nombre + ' ▾') : null, h('h1', {}, r.titulo), r.sub ? h('small', {}, r.sub) : null].filter(Boolean));
+        top.replaceChildren(...[grua, ctx.obra ? fichasObras() : null, h('h1', {}, r.titulo), r.sub ? h('small', {}, r.sub) : null].filter(Boolean));
         cuerpo.replaceChildren(...[].concat(r.contenido).flat(Infinity).filter(Boolean));
         document.dispatchEvent(new CustomEvent('pantalla', { detail: vista }));
       } catch (e) {
@@ -673,7 +718,34 @@ window.crearClienteSupabase = function (cfg) {
       h('div', { class: 'grid2' }, campo('Inicio', 'fecha_inicio', 'date'), campo('Fin', 'fecha_fin', 'date')),
       campo('Monto de contrato (opcional)', 'monto_contrato', 'number', { inputMode: 'decimal', step: '0.01', min: '0' }),
       msg, h('button', { class: 'btn', type: 'submit' }, 'Guardar obra'));
-    return { titulo: o.id ? 'Datos de la obra' : 'Nueva obra', sub: o.id ? o.nombre : 'Empieza aquí', contenido: form };
+    return { titulo: o.id ? 'Datos de la obra' : 'Nueva obra', sub: o.id ? o.nombre : 'Empieza aquí', contenido: [form, o.id ? peligro(ctx, o) : null] };
+  };
+
+  // Reiniciar (vaciar la obra) o borrarla completa. Solo esta obra; pide escribir su nombre para confirmar.
+  const TABLAS_OBRA = ['fotos', 'gastos', 'sueldos', 'destajos', 'cobros', 'bitacora_notas', 'tareas', 'estimaciones', 'conceptos']; // avances y dependencias se van con su concepto/tarea
+  function peligro(ctx, o) {
+    const msg = h('p', { class: 'mu', role: 'status' });
+    const nombre = h('input', { name: 'confirmaNombre', placeholder: o.nombre, autocomplete: 'off', 'aria-label': 'Escribe el nombre de la obra para confirmar', oninput: () => { const si = nombre.value.trim() === o.nombre.trim(); vaciar.disabled = !si; borrar.disabled = !si; } });
+    const ocupado = (si) => { vaciar.disabled = borrar.disabled = si; };
+    const vaciar = h('button', { class: 'btn o2 rojo', type: 'button', disabled: true, onclick: async () => {
+      ocupado(true); msg.textContent = 'Vaciando…'; let n = 0;
+      try {
+        for (const t of TABLAS_OBRA) for (const x of await ctx.datos.listar(t, { obra_id: o.id })) { await ctx.datos.borrar(t, x.id); n++; }
+        ctx.olvidar(); ctx.aviso(`Obra reiniciada: ${n} registros borrados`); ctx.ir('inicio');
+      } catch (e) { msg.textContent = `Se borraron ${n} registros y falló: ${e.message}. Vuelve a intentar.`; ocupado(false); }
+    } }, 'Reiniciar: vaciar esta obra');
+    const borrar = h('button', { class: 'btn rojo-lleno', type: 'button', disabled: true, onclick: async () => {
+      ocupado(true); msg.textContent = 'Borrando…';
+      try {
+        await ctx.datos.borrar('obras', o.id);
+        const otras = (await ctx.datos.listar('obras', {}, ['creado'])).filter((x) => x.id !== o.id);
+        ctx.aviso('Obra borrada: ' + o.nombre);
+        if (otras.length) { ctx.usarObra(otras[0]); ctx.ir('inicio'); } else { try { localStorage.removeItem('obraActiva'); } catch (e) { /* nada */ } location.reload(); }
+      } catch (e) { msg.textContent = 'No se borró: ' + e.message; ocupado(false); }
+    } }, 'Borrar la obra completa');
+    return h('div', { class: 'c alerta form', id: 'zonaPeligro' }, h('div', { class: 'b rojo' }, 'Reiniciar o borrar esta obra'),
+      h('div', { class: 'mu' }, 'Reiniciar deja la obra con su nombre pero sin conceptos, gastos, sueldos, avances, cobros, fotos ni calendario. Borrar la quita completa. Las otras obras no se tocan. Las fotos siguen en tu Drive. No se puede deshacer: antes haz un respaldo (Más → Respaldo).'),
+      h('label', {}, `Para confirmar escribe: ${o.nombre}`, nombre), vaciar, borrar, msg);
   };
 })(window);
 </script>
@@ -922,30 +994,42 @@ window.crearClienteSupabase = function (cfg) {
       cs.filter((c) => !f || nombreConcepto(c).toLowerCase().includes(f) || (c.capitulo || '').toLowerCase().includes(f))
         .forEach((c) => { (grupos[c.capitulo || 'Sin capítulo'] ||= []).push(c); });
       lista.replaceChildren(...Object.entries(grupos).flatMap(([cap, xs]) => [h('div', { class: 'cap' }, cap), ...xs.map((c) =>
-        h('div', { class: 'c' }, h('div', { class: 'row' }, h('span', { class: 'lbl' }, nombreConcepto(c)), h('span', { class: 'b' }, dinero(c.importe))),
+        h('div', { class: 'c toca', role: 'button', tabindex: '0', title: 'Editar o borrar', onclick: () => editar(c) }, h('div', { class: 'row' }, h('span', { class: 'lbl' }, nombreConcepto(c)), h('span', { class: 'b' }, dinero(c.importe))),
           h('div', { class: 'mu' }, `${num(c.cantidad).toLocaleString('es-MX')} ${c.unidad || ''} × ${dinero(c.precio_unitario)} · avance ${Math.round(av[c.id] || 0)}%`), barra(av[c.id] || 0, 'g')))]));
       if (!cs.length) lista.replaceChildren(h('p', { class: 'vacio' }, 'Sin conceptos. Agrega el primero abajo.'));
     }
     pintar();
-    const msg = h('p', { class: 'mu', role: 'status' });
+    const msg = h('p', { class: 'mu', role: 'status' }), titulo = h('div', { class: 'lbl' }, 'Nuevo concepto'); let editando = null;
+    const borrar = h('button', { class: 'btn o2 rojo', type: 'button', hidden: true, onclick: async () => {
+      if (!editando || !confirm(`¿Borrar "${nombreConcepto(editando)}"? También se borran sus avances y destajos; sus gastos quedan sin concepto. No se puede deshacer.`)) return;
+      try { await ctx.datos.borrar('conceptos', editando.id); ctx.olvidar(); ctx.aviso('Concepto borrado'); ctx.recargar(); } catch (e) { msg.textContent = 'No se borró: ' + e.message; } } }, 'Borrar concepto');
     const campo = (et, name, extra) => h('label', {}, et, h('input', Object.assign({ name }, extra || {})));
     const form = h('form', { class: 'form c', hidden: true, onsubmit: async (ev) => {
       ev.preventDefault(); const d = new FormData(form);
-      const fila = { obra_id: ctx.obra.id, capitulo: d.get('capitulo').trim() || null, clave: d.get('clave').trim() || null, concepto: d.get('concepto').trim(),
-        unidad: d.get('unidad').trim() || null, cantidad: num(d.get('cantidad')), precio_unitario: num(d.get('precio_unitario')), orden: cs.length + 1 };
+      const fila = { capitulo: d.get('capitulo').trim() || null, clave: d.get('clave').trim() || null, concepto: d.get('concepto').trim(),
+        unidad: d.get('unidad').trim() || null, cantidad: num(d.get('cantidad')), precio_unitario: num(d.get('precio_unitario')) };
       if (!fila.concepto) { msg.textContent = 'Escribe el concepto'; return; }
-      try { await ctx.datos.crear('conceptos', fila); ctx.olvidar(); ctx.aviso('Concepto agregado'); ctx.recargar(); } catch (e) { msg.textContent = 'No se guardó: ' + e.message; }
+      try {
+        if (editando) { await ctx.datos.cambiar('conceptos', editando.id, fila); ctx.olvidar(); ctx.aviso('Concepto actualizado'); ctx.recargar(); return; }
+        await ctx.datos.crear('conceptos', Object.assign({ obra_id: ctx.obra.id, orden: cs.length + 1 }, fila)); ctx.olvidar(); ctx.aviso('Concepto agregado'); ctx.recargar();
+      } catch (e) { msg.textContent = 'No se guardó: ' + e.message; }
     } },
-      h('div', { class: 'lbl' }, 'Nuevo concepto'),
+      titulo,
       h('div', { class: 'grid2' }, campo('Capítulo', 'capitulo', { placeholder: 'Ej. 2 Cimentación', value: cs.length ? cs[cs.length - 1].capitulo || '' : '' }), campo('Clave', 'clave', { placeholder: 'Ej. 2.2' })),
       campo('Concepto', 'concepto', { required: true, placeholder: 'Ej. Zapata corrida' }),
       h('div', { class: 'grid2' }, campo('Unidad', 'unidad', { placeholder: 'm², m³, pza' }), campo('Cantidad', 'cantidad', { type: 'number', step: 'any', min: '0', inputMode: 'decimal', required: true })),
       campo('Precio unitario', 'precio_unitario', { type: 'number', step: '0.01', min: '0', inputMode: 'decimal', required: true }),
-      msg, h('button', { class: 'btn', type: 'submit' }, 'Guardar concepto'));
+      msg, h('button', { class: 'btn', type: 'submit' }, 'Guardar concepto'), borrar);
+    // Editar o borrar: tocar un concepto llena el formulario con sus datos.
+    function editar(c) {
+      editando = c; titulo.textContent = 'Editar concepto'; borrar.hidden = false; form.hidden = false;
+      for (const k of ['capitulo', 'clave', 'concepto', 'unidad', 'cantidad', 'precio_unitario']) form.elements[k].value = c[k] == null ? '' : c[k];
+      form.scrollIntoView({ behavior: 'smooth', block: 'center' }); form.elements.concepto.focus();
+    }
     const total = cs.reduce((s, c) => s + num(c.importe), 0);
     return { titulo: 'Conceptos', sub: `${ctx.obra.nombre} · ${cs.length} conceptos · ${dinero(total)}`, contenido: [
       h('input', { type: 'search', placeholder: 'Buscar concepto', 'aria-label': 'Buscar concepto', oninput: (e) => pintar(e.target.value) }), lista,
-      h('button', { class: 'btn o2', onclick: () => { form.hidden = !form.hidden; } }, '+ Agregar concepto'), form,
+      h('button', { class: 'btn o2', onclick: () => { if (editando) { editando = null; form.reset(); titulo.textContent = 'Nuevo concepto'; borrar.hidden = true; form.hidden = false; } else form.hidden = !form.hidden; } }, '+ Agregar concepto'), form,
       h('button', { class: 'btn o2', onclick: () => ctx.ir('conceptos_importar') }, 'Cargar desde Excel')] };
   };
 
@@ -1193,7 +1277,7 @@ window.crearClienteSupabase = function (cfg) {
     const suma = (e) => gs.filter((g) => g.estado === e && g.cobrable !== false).reduce((s, g) => s + num(g.monto), 0);
     const vis = gs.filter((g) => filtro === 'todos' || g.estado === filtro);
     const tab = (id, txt) => h('button', { class: filtro === id ? 'on' : '', onclick: () => ctx.ir('gastos', { estado: id }) }, txt);
-    const fila = (g) => h('div', { class: 'c' },
+    const fila = (g) => h('div', { class: 'c toca', role: 'button', tabindex: '0', title: 'Editar o borrar', onclick: (e) => { if (!e.target.closest('button')) ctx.ir('gasto_nuevo', { id: g.id }); } },
       h('div', { class: 'row' }, h('span', { class: 'lbl' }, g.nota || g.proveedor || tMap[g.tipo_id] || 'Gasto', g.cobrable === false ? h('span', { class: 'tag', title: 'Ajeno a la obra: no se cobra al cliente' }, ' Ajeno') : null), h('span', { class: 'b' }, dinero(g.monto))),
       h('div', { class: 'row' }, h('span', { class: 'mu' }, [tMap[g.tipo_id], g.concepto_id ? nombreConcepto(cMap[g.concepto_id]) : null, fechaCorta(g.fecha)].filter(Boolean).join(' · ') + (g.comprobante ? ' · comprobante' : '')),
         g.estado === 'pagado' ? h('span', { class: 'tag p' }, 'Pagado')
@@ -1209,16 +1293,18 @@ window.crearClienteSupabase = function (cfg) {
 
   raiz.PANTALLAS.gasto_nuevo = async (ctx, p) => {
     const [cs, tipos, historial, obras] = await Promise.all([ctx.conceptos(), ctx.listas('tipo_gasto'), ctx.datos.listar('gastos', { obra_id: ctx.obra.id }), ctx.datos.listar('obras', {})]);
+    // Editar: el mismo formulario lleno con el gasto; guarda cambios y permite borrarlo.
+    const ed = p && p.id ? historial.find((g) => g.id === p.id) : null;
     const dic = p && p.dictado && raiz.interpretarDictado ? raiz.interpretarDictado(p.dictado, { conceptos: cs, tipos, obras, hoy: hoy() }) : null;
     // Si dictaste otra obra, el gasto va a esa obra (sus conceptos son otros: se deja sin concepto).
     const otraObra = dic && dic.obra_id && dic.obra_id !== ctx.obra.id ? obras.find((o) => o.id === dic.obra_id) : null;
     if (otraObra) dic.concepto_id = null;
     const obraDestino = otraObra || ctx.obra;
-    let tipo = (dic && dic.tipo_id) || (tipos[0] ? tipos[0].id : null), estado = (dic && dic.estado) || 'pagado';
+    let tipo = (ed && ed.tipo_id) || (dic && dic.tipo_id) || (tipos[0] ? tipos[0].id : null), estado = (ed && ed.estado) || (dic && dic.estado) || 'pagado';
     const chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Tipo' }, tipos.map((t) => h('button', { type: 'button', class: t.id === tipo ? 'on' : '', onclick: (e) => { tipo = t.id; chips.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === e.currentTarget)); } }, t.valor)));
     const est = h('div', { class: 'tabs' }, ['comprometido', 'pagado'].map((x) => h('button', { type: 'button', class: x === estado ? 'on' : '', onclick: (e) => { estado = x; est.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === e.currentTarget)); } }, x === 'pagado' ? 'Pagado' : 'Comprometido')));
     // Concepto sugerido: aprende de los gastos ya capturados (proveedor y palabras). No pisa lo que elijas.
-    let auto = !(dic && dic.concepto_id); const pista = h('div', { class: 'mu' });
+    let auto = !(dic && dic.concepto_id) && !ed; const pista = h('div', { class: 'mu' });
     const sugerir = () => {
       if (!auto || !raiz.sugerirConcepto) return;
       const f = form.elements, s = raiz.sugerirConcepto({ nota: f.nota.value, proveedor: f.proveedor.value, texto: dic ? dic.texto : '' }, historial, cs);
@@ -1229,26 +1315,32 @@ window.crearClienteSupabase = function (cfg) {
       ev.preventDefault(); const d = new FormData(form); const monto = num(d.get('monto'));
       if (!(monto > 0)) { msg.textContent = 'Escribe un monto mayor a 0'; return; }
       try {
-        await ctx.datos.crear('gastos', { obra_id: obraDestino.id, tipo_id: tipo, concepto_id: d.get('concepto_id') || null, fecha: d.get('fecha') || hoy(), monto, estado,
-          nota: d.get('nota').trim() || null, proveedor: d.get('proveedor').trim() || null, comprobante: d.get('comprobante').trim() || null });
+        const fila = { tipo_id: tipo, concepto_id: d.get('concepto_id') || null, fecha: d.get('fecha') || hoy(), monto, estado,
+          nota: d.get('nota').trim() || null, proveedor: d.get('proveedor').trim() || null, comprobante: d.get('comprobante').trim() || null };
+        if (ed) { await ctx.datos.cambiar('gastos', ed.id, fila); ctx.aviso('Gasto actualizado'); ctx.ir('gastos'); return; }
+        await ctx.datos.crear('gastos', Object.assign({ obra_id: obraDestino.id }, fila));
         ctx.aviso(otraObra ? 'Gasto guardado en ' + otraObra.nombre : 'Gasto guardado'); ctx.ir('gastos');
       } catch (e) { msg.textContent = 'No se guardó: ' + e.message; }
     } },
       dic ? h('div', { class: 'c', style: 'background:#fff7ec' }, h('div', { class: 'mu' }, 'Escuché:'), h('div', { class: 'b' }, '«' + dic.texto + '»'),
         h('div', { class: 'mu' }, dic.monto ? 'Revisa y toca Guardar.' : 'No escuché el monto: escríbelo.'), h('div', { class: 'b' + (otraObra ? ' nar' : ''), id: 'obraDictada' }, 'Obra: ' + obraDestino.nombre), h('button', { type: 'button', class: 'btn lig', onclick: () => ctx.dictar() }, '🎤 Repetir')) : null,
-      h('label', {}, 'Monto', h('input', { name: 'monto', type: 'number', step: '0.01', min: '0', inputMode: 'decimal', required: true, value: dic && dic.monto ? String(dic.monto) : '', style: 'font-size:22px;font-weight:700' })),
-      h('label', {}, 'Descripción', h('input', { name: 'nota', placeholder: 'Ej. Cemento 120 bultos', value: (dic && dic.nota) || '' })),
+      h('label', {}, 'Monto', h('input', { name: 'monto', type: 'number', step: '0.01', min: '0', inputMode: 'decimal', required: true, value: ed ? String(ed.monto) : dic && dic.monto ? String(dic.monto) : '', style: 'font-size:22px;font-weight:700' })),
+      h('label', {}, 'Descripción', h('input', { name: 'nota', placeholder: 'Ej. Cemento 120 bultos', value: (ed ? ed.nota : dic && dic.nota) || '' })),
       h('div', { class: 'lbl' }, 'Tipo'), chips,
-      h('label', {}, 'Concepto', h('select', { name: 'concepto_id', onchange: () => { auto = false; pista.textContent = ''; } }, h('option', { value: '' }, 'Sin concepto (gasto general)'), cs.map((c) => h('option', { value: c.id, selected: !!dic && dic.concepto_id === c.id }, nombreConcepto(c))))),
+      h('label', {}, 'Concepto', h('select', { name: 'concepto_id', onchange: () => { auto = false; pista.textContent = ''; } }, h('option', { value: '' }, 'Sin concepto (gasto general)'), cs.map((c) => h('option', { value: c.id, selected: ed ? ed.concepto_id === c.id : !!dic && dic.concepto_id === c.id }, nombreConcepto(c))))),
       pista,
-      h('label', {}, 'Fecha', h('input', { name: 'fecha', type: 'date', value: (dic && dic.fecha) || hoy() })),
+      h('label', {}, 'Fecha', h('input', { name: 'fecha', type: 'date', value: (ed && ed.fecha) || (dic && dic.fecha) || hoy() })),
       est,
-      h('div', { class: 'grid2' }, h('label', {}, 'Proveedor', h('input', { name: 'proveedor', value: (dic && dic.proveedor) || '' })), h('label', {}, 'Comprobante', h('input', { name: 'comprobante', placeholder: 'Folio o enlace' }))),
-      msg, h('button', { class: 'btn', type: 'submit' }, 'Guardar'), h('button', { class: 'btn lig', type: 'button', onclick: () => ctx.ir('gastos') }, 'Cancelar'));
+      h('div', { class: 'grid2' }, h('label', {}, 'Proveedor', h('input', { name: 'proveedor', value: (ed ? ed.proveedor : dic && dic.proveedor) || '' })), h('label', {}, 'Comprobante', h('input', { name: 'comprobante', placeholder: 'Folio o enlace', value: (ed && ed.comprobante) || '' }))),
+      msg, h('button', { class: 'btn', type: 'submit' }, ed ? 'Guardar cambios' : 'Guardar'),
+      ed ? h('button', { class: 'btn o2 rojo', type: 'button', onclick: async () => {
+        if (!confirm(`¿Borrar este gasto de ${dinero(ed.monto)}? No se puede deshacer.`)) return;
+        try { await ctx.datos.borrar('gastos', ed.id); ctx.aviso('Gasto borrado'); ctx.ir('gastos'); } catch (e) { msg.textContent = 'No se borró: ' + e.message; } } }, 'Borrar gasto') : null,
+      h('button', { class: 'btn lig', type: 'button', onclick: () => ctx.ir('gastos') }, 'Cancelar'));
     form.elements.nota.addEventListener('change', sugerir); form.elements.proveedor.addEventListener('change', sugerir);
     if (dic && !dic.concepto_id) sugerir();
     if (dic && !dic.monto) setTimeout(() => { const m = form.querySelector('[name=monto]'); if (m) m.focus(); }, 50);
-    return { titulo: 'Nuevo gasto', sub: dic ? 'Dictado' : 'Gastos', contenido: form };
+    return { titulo: ed ? 'Editar gasto' : 'Nuevo gasto', sub: dic ? 'Dictado' : 'Gastos', contenido: form };
   };
   // Subir archivo: Excel/CSV → varios gastos con vista previa; PDF → un gasto con su comprobante. Importar gastos: vista previa, totales, sin duplicados; guarda solo al confirmar.
   raiz.PANTALLAS.gastos_importar = async (ctx) => {
@@ -2172,7 +2264,7 @@ window.crearClienteSupabase = function (cfg) {
   };
 })(window);
 </script>
-</head><body data-version="1.6.0-20261128215610">
+</head><body data-version="1.6.0-20261129004507">
 <!-- id: acceso.pantalla · tipo: pantalla · módulo: acceso · deps: acceso.reglas, core.app -->
 <div id="portada"><img src="iconos/portada.jpg" alt="IVSa Proyecto &amp; Construcción"></div>
 <section id="acceso">
