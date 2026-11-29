@@ -94,10 +94,15 @@ async function ir(vista, desdeAtras) {
   try { await PANTALLAS[vista](); } catch (e) { pintar('Control de Obra', '', h('p', { class: 'error' }, mensaje(e))); }
 }
 // Al abrir un desplegable, se recorre la pantalla para verlo completo (arriba de la barra de abajo).
-document.addEventListener('toggle', (e) => {
-  const d = e.target;
-  if (d.open && d.matches && d.matches('.mod, .per')) setTimeout(() => d.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 60);
-}, true);
+function mostrarCompleto(d) {
+  const r = d.getBoundingClientRect(), abajo = innerHeight - 84; // 84 = barra de abajo
+  if (r.bottom > abajo) window.scrollBy(0, Math.min(r.bottom - abajo, r.top - 12));
+}
+document.addEventListener('toggle', (e) => { const d = e.target; if (d.open && d.matches && d.matches('.mod, .per')) setTimeout(() => mostrarCompleto(d), 30); }, true);
+document.addEventListener('click', (e) => {
+  const sm = e.target.closest && e.target.closest('.mod > summary, .per > summary');
+  if (sm) setTimeout(() => { if (sm.parentElement.open) mostrarCompleto(sm.parentElement); }, 120);
+});
 window.addEventListener('popstate', (e) => { if (est.empresa) ir((e.state && e.state.vista) || 'inicio', true); });
 
 // ───────── Entrar ─────────
@@ -157,6 +162,29 @@ function pantallaArranque() {
       } }, 'Usar proyecto de prueba (sin datos reales)'), msg));
 }
 
+// ───────── Proveedores por oficio (acceso directo desde Inicio) ─────────
+const GIROS = { concreto: 'Concreto', herreria: 'Herrería', carpinteria: 'Carpintería', fontaneria: 'Fontanería', electricidad: 'Electricidad', tablaroca: 'Tablaroca', materiales: 'Materiales', otro: 'Otros' };
+function tarjetaProveedores(provs) {
+  const msg = h('p', { class: 'error' });
+  const guardar = (fn) => async (ev) => { ev.target.disabled = true; try { await fn(); avisar('Guardado'); ir('inicio'); } catch (e) { msg.textContent = mensaje(e); ev.target.disabled = false; } };
+  const grupo = (g) => {
+    const ps = provs.filter((p) => (p.giro || 'otro') === g);
+    const nom = h('input', { placeholder: 'Nombre del proveedor' }), tel = h('input', { type: 'tel', placeholder: 'Teléfono (opcional)' });
+    return h('details', { class: 'per' }, h('summary', {}, h('b', {}, GIROS[g]), h('span', { class: 'mu', style: 'margin-left:auto' }, String(ps.length))),
+      h('div', { class: 'det' },
+        ps.map((p) => h('div', { class: 'mov' }, h('span', {}, h('b', {}, p.nombre), p.telefono ? h('div', { class: 'mu' }, p.telefono) : null),
+          h('span', { style: 'display:flex;gap:6px' }, p.telefono ? h('a', { class: 'btn o2 chico', href: 'tel:' + p.telefono.replace(/[^0-9+]/g, '') }, 'Llamar') : null,
+            h('button', { class: 'btn o2 chico', onclick: () => { est.tabPagos = 'proveedores'; ir('pagos'); setTimeout(() => { est.tabPagos = 'proveedores'; pantallaPagos(); }, 0); } }, 'Cuentas')),
+          )),
+        h('div', { class: 'grid2' }, nom, tel),
+        h('button', { class: 'btn o2', onclick: guardar(async () => {
+          if (!nom.value.trim()) throw new Error('Escribe el nombre.');
+          await q(sb.from('proveedores').insert({ id: uuid(), empresa_id: est.empresa.id, nombre: nom.value.trim(), telefono: tel.value.trim() || null, giro: g }));
+        }) }, `+ Agregar en ${GIROS[g]}`)));
+  };
+  return h('div', { class: 'c', style: 'display:grid;gap:8px' }, h('h3', { style: 'margin:0' }, 'Proveedores'), Object.keys(GIROS).map(grupo), msg);
+}
+
 // ───────── Inicio ─────────
 async function pantallaInicio() {
   const pid = est.proyecto.id;
@@ -165,7 +193,7 @@ async function pantallaInicio() {
     q(sb.from('v_cajas_saldo').select('*').eq('empresa_id', est.empresa.id)),
     q(sb.from('cambios').select('id,descripcion,importe,estado').eq('proyecto_id', pid).is('archivado_en', null).order('creado_en', { ascending: false }).limit(6)),
     q(sb.from('v_compras_resumen').select('*').eq('proyecto_id', pid).order('fecha', { ascending: false }).limit(8)),
-    q(sb.from('proveedores').select('id,nombre').eq('empresa_id', est.empresa.id)),
+    q(sb.from('proveedores').select('id,nombre,giro,telefono').is('archivado_en', null).eq('empresa_id', est.empresa.id)).catch(() => q(sb.from('proveedores').select('id,nombre').eq('empresa_id', est.empresa.id))),
     q(sb.from('v_costo_etapa').select('*').eq('proyecto_id', pid)),
     q(sb.from('v_costo_concepto').select('*').eq('proyecto_id', pid)),
     q(sb.from('v_contratos_saldo').select('falta,finiquitado').eq('proyecto_id', pid)).catch(() => []), // sin la 004 aplicada no truena
@@ -246,7 +274,7 @@ async function pantallaInicio() {
     h('div', { class: 'sec' }, 'Requiere tu atención'),
     alertas.length ? alertas.map(([cl, t, d, v]) => h('div', { class: 'al ' + cl, onclick: () => ir(v) }, ic('alerta'), t, h('span', { class: 'd' }, d)))
       : h('div', { class: 'al ok' }, ic('ok'), 'Todo en orden'),
-    h('div', { class: 'dos' }, grafica, tablaConceptos,
+    h('div', { class: 'dos' }, tarjetaProveedores(provs), tablaConceptos,
       cambios.length ? h('div', { class: 'c' }, h('h3', {}, 'Cambios a presupuesto'),
         cambios.map((c) => h('div', { class: 'mov' }, h('span', {}, c.descripcion), h('span', {}, dinero(c.importe), ' ',
           h('span', { class: 'tag ' + ({ aprobado: 't1', pendiente: 't2', rechazado: 't3' })[c.estado] }, c.estado)))),
@@ -263,7 +291,7 @@ async function pantallaInicio() {
 const MODULOS = [
   ['Control', [['Presupuesto vs. gasto real', 'generadores'], ['Materiales y compras', 'materiales'], ['Mano de obra y estimaciones', 'pagos']]],
   ['Planeación', [['Cronograma de obra', 'avance'], ['Asignación de tareas', 'tareas'], ['Bitácora e incidencias', 'tareas'], ['Evidencia fotográfica', 'avance']]],
-  ['Documentación', [['Control de versiones', 'planos'], ['Anotaciones y visor', 'planos'], ['RFIs y cambios', null]]],
+  ['Documentación', [['Control de versiones', 'planos'], ['Permisos y licencias', 'permisos'], ['Anotaciones y visor', 'planos'], ['RFIs y cambios', null]]],
   ['Comunicación', [['Reporte en PDF', 'reporte'], ['Canal con cliente', null], ['Sin conexión y permisos', null]]],
 ];
 
@@ -700,7 +728,7 @@ async function pantallaTareas() {
 }
 
 // ───────── Documentación: planos y archivos con versiones ─────────
-const DISCIPLINAS = { arquitectonico: 'Arquitectónico', estructural: 'Estructural', instalaciones: 'Instalaciones', presupuesto: 'Presupuesto / generadores', contrato: 'Contratos', otro: 'Otros' };
+const DISCIPLINAS = { arquitectonico: 'Arquitectónico', estructural: 'Estructural', instalaciones: 'Instalaciones', presupuesto: 'Presupuesto / generadores', contrato: 'Contratos', permiso: 'Permisos y licencias', otro: 'Otros' };
 async function pantallaPlanos() {
   const pid = est.proyecto.id;
   const todos = (await q(sb.from('planos_obra').select('id,nombre,disciplina,version,ruta,archivo_nombre,notas,fecha,cancelado_en').eq('proyecto_id', pid).order('version', { ascending: false })))
@@ -721,7 +749,8 @@ async function pantallaPlanos() {
   const nombres = h('datalist', { id: 'planos-nombres' }, vigentes.map((x) => h('option', { value: x.nombre })));
   const nombre = h('input', { placeholder: 'Nombre (ej. Planta arquitectónica)', list: 'planos-nombres' });
   archivo.onchange = () => { if (!nombre.value && archivo.files[0]) nombre.value = archivo.files[0].name.replace(/\.[^.]+$/, ''); };
-  const disc = h('select', {}, Object.entries(DISCIPLINAS).map(([v, t]) => h('option', { value: v }, t)));
+  const disc = h('select', {}, Object.entries(DISCIPLINAS).map(([v, t]) => h('option', { value: v, selected: v === est.discInicial }, t)));
+  est.discInicial = null;
   const notas = h('input', { placeholder: 'Qué cambió (opcional)' });
   const tarjeta = (x) => {
     const historial = todos.filter((y) => clave(y) === clave(x));
@@ -829,6 +858,7 @@ async function pantallaCalendario() {
     opc(sb.from('tareas_obra').select('titulo,tipo,estado,terminada_en,archivado_en').eq('proyecto_id', pid)),
     opc(sb.from('planos_obra').select('nombre,version,ruta,fecha,cancelado_en').eq('proyecto_id', pid)),
   ]);
+  const programa = est.calVista === 'programa' ? await opc(sb.from('v_avance_concepto').select('*').eq('proyecto_id', pid).order('orden')) : [];
   const quien = Object.fromEntries(personas.map((x) => [x.contrato_id, x.trabajador]));
   const pagosMO = personas.length ? await opc(sb.from('pagos_mano_obra').select('fecha,contrato_id,tipo,monto,cancelado_en').in('contrato_id', Object.keys(quien))) : [];
   const concepto = Object.fromEntries(est.conceptos.map((c) => [c.id, c.nombre])), prov = Object.fromEntries(provs.map((x) => [x.id, x.nombre]));
@@ -873,6 +903,25 @@ async function pantallaCalendario() {
       return h('button', { class: 'mesbtn' + (total ? ' con' : ''), onclick: () => { est.calVista = 'mes'; est.calFecha = pref + '-01'; pantallaCalendario(); } },
         h('b', {}, nm.slice(0, 3)), h('span', { class: 'mu' }, total ? `${k.length} día(s) con registros` : '—'));
     }));
+  } else if (vista === 'programa') {
+    // Programa de obra tipo Gantt: barra planeada por concepto, relleno = avance real, línea roja = hoy.
+    const cs = programa.filter((c) => c.inicio_plan && c.fin_plan);
+    titulo = 'Programa de obra';
+    if (!cs.length) cuerpo = h('p', { class: 'mu' }, 'Pon fechas de inicio y fin a los conceptos en Avance de obra para ver el programa.');
+    else {
+      const dia = (f) => new Date(f + 'T12:00:00').getTime() / 864e5;
+      const ini = lunes(new Date(cs.reduce((a, c) => c.inicio_plan < a ? c.inicio_plan : a, cs[0].inicio_plan) + 'T12:00:00'));
+      const finD = Math.max(...cs.map((c) => dia(c.fin_plan))), d0 = dia(iso(ini)), semanas = Math.max(1, Math.ceil((finD - d0 + 1) / 7)), total = semanas * 7;
+      const pct = (d) => (100 * (d - d0)) / total, hoyD = dia(hoy());
+      const cab = Array.from({ length: semanas }, (_, i) => { const d = new Date(ini); d.setDate(d.getDate() + 7 * i); return h('span', {}, `${d.getDate()}/${d.getMonth() + 1}`); });
+      cuerpo = h('div', { class: 'gantt-caja' }, h('div', { class: 'gantt-tabla', style: `min-width:${110 + semanas * 34}px` },
+        h('div', { class: 'gantt-fila cab' }, h('span', {}, 'Concepto'), h('div', { class: 'gantt-cab', style: `grid-template-columns:repeat(${semanas},1fr)` }, cab)),
+        cs.map((c) => { const a = pct(dia(c.inicio_plan)), w = pct(dia(c.fin_plan) + 1) - a, r = n(c.avance_real), atr = c.avance_plan != null && r + 5 < n(c.avance_plan);
+          return h('div', { class: 'gantt-fila' }, h('span', { class: 'gantt-nom' }, c.nombre, h('b', { class: atr ? 'rojo' : 'verde' }, ' ' + r + '%')),
+            h('div', { class: 'gantt-pista', style: `background-size:${100 / semanas}% 100%` },
+              h('div', { class: 'gantt-barra' + (atr ? ' atrasada' : ''), style: `left:${a}%;width:${w}%` }, h('i', { style: `width:${r}%` })),
+              hoyD >= d0 && hoyD <= d0 + total ? h('div', { class: 'gantt-hoy', style: `left:${pct(hoyD)}%` }) : null)); })));
+    }
   } else { titulo = new Date(est.calDia + 'T12:00:00').toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); cuerpo = null; }
 
   // Detalle del día elegido: un desplegable por tipo.
@@ -887,14 +936,14 @@ async function pantallaCalendario() {
   };
   const vistaBtn = (v, txt) => h('button', { class: vista === v ? 'on' : '', onclick: () => { est.calVista = v; if (v === 'dia') est.calFecha = est.calDia; pantallaCalendario(); } }, txt);
   pintar('Calendario de obra', est.proyecto.nombre,
-    h('div', { class: 'pestanas' }, vistaBtn('dia', 'Día'), vistaBtn('semana', 'Semana'), vistaBtn('mes', 'Mes'), vistaBtn('anio', 'Año')),
+    h('div', { class: 'pestanas' }, vistaBtn('dia', 'Día'), vistaBtn('semana', 'Semana'), vistaBtn('mes', 'Mes'), vistaBtn('anio', 'Año'), vistaBtn('programa', 'Programa')),
     h('div', { class: 'c' },
       h('div', { class: 'row', style: 'margin-bottom:8px' }, h('button', { class: 'btn o2 chico', 'aria-label': 'Anterior', onclick: () => mover(-1) }, '‹'),
         h('b', { style: 'text-transform:capitalize' }, titulo), h('button', { class: 'btn o2 chico', 'aria-label': 'Siguiente', onclick: () => mover(1) }, '›')),
       cuerpo,
       h('div', { class: 'leyenda', style: 'flex-wrap:wrap' }, Object.entries(TIPOS_EV).map(([t, txt]) => h('span', {}, h('i', { class: 'p-' + t, style: 'border-radius:50%' }), txt)))),
-    vista !== 'dia' ? h('div', { class: 'sec' }, new Date(est.calDia + 'T12:00:00').toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' })) : null,
-    delDia.length ? Object.keys(TIPOS_EV).map(bloque) : h('div', { class: 'c mu' }, 'Ese día no hay registros.'));
+    vista === 'programa' ? null : vista !== 'dia' ? h('div', { class: 'sec' }, new Date(est.calDia + 'T12:00:00').toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' })) : null,
+    vista === 'programa' ? null : delDia.length ? Object.keys(TIPOS_EV).map(bloque) : h('div', { class: 'c mu' }, 'Ese día no hay registros.'));
 }
 
 // Pantallas que todavía no existen: avisan en vez de fallar.
@@ -1158,7 +1207,7 @@ async function pantallaProyectos() {
 }
 
 const PANTALLAS = { proyectos: pantallaProyectos, inicio: pantallaInicio, compra: pantallaCompra, materiales: pantallaMateriales, cajas: pantallaCajas,
-  corte: pantallaCorte, pagos: pantallaPagos, tareas: pantallaTareas, planos: pantallaPlanos, reporte: pantallaReporte, calendario: pantallaCalendario,
+  corte: pantallaCorte, pagos: pantallaPagos, tareas: pantallaTareas, planos: pantallaPlanos, reporte: pantallaReporte, calendario: pantallaCalendario, permisos: () => { est.discInicial = 'permiso'; return pantallaPlanos(); },
   avance: pantallaAvance,
   generadores: pantallaGeneradores };
 
@@ -1183,4 +1232,8 @@ async function arrancar() {
 }
 sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN' && !est.empresa) arrancar(); if (ev === 'SIGNED_OUT') pantallaEntrar(); });
 arrancar();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  const habia = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (habia && !window.__recargando) { window.__recargando = true; location.reload(); } });
+  navigator.serviceWorker.register('sw.js').then((r) => r.update()).catch(() => {});
+}

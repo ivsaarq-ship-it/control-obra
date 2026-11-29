@@ -21,6 +21,25 @@ svg.i { width:22px; height:22px; stroke:currentColor; fill:none; stroke-width:1.
 #side { display:none; }
 #enc { background:linear-gradient(135deg,var(--azul),var(--azul2)); color:#fff; padding:16px 16px 50px; position:relative; isolation:isolate; overflow:hidden; }
 #enc .obra { position:absolute; right:0; top:0; height:100%; width:auto; max-width:100%; z-index:-1; pointer-events:none; opacity:.4; }
+#enc .obra * { transform-box:view-box; }
+.a-pluma { transform-origin:355px 22px; animation:pluma 9s ease-in-out infinite alternate; }
+.a-carro { animation:carro 9s ease-in-out infinite alternate; } .a-carga { animation:carga 4.5s ease-in-out infinite alternate; }
+.a-brazo { transform-origin:70px 150px; animation:brazo 1s ease-in-out infinite alternate; }
+.a-block { animation:block 2s ease-in-out infinite; }
+.a-pala { transform-origin:112px 150px; animation:pala 1.3s ease-in-out infinite alternate; }
+.a-palero { transform-origin:112px 166px; animation:agacha 1.3s ease-in-out infinite alternate; }
+.a-tambor { animation:tambor 1.2s linear infinite; } .a-chorro { animation:tambor .6s linear infinite; }
+.a-camion { animation:motor .25s ease-in-out infinite alternate; }
+@keyframes pluma { from { transform:rotate(-2.5deg); } to { transform:rotate(2.5deg); } }
+@keyframes carro { from { transform:translateX(-25px); } to { transform:translateX(30px); } }
+@keyframes carga { from { transform:translateY(0); } to { transform:translateY(-22px); } }
+@keyframes brazo { from { transform:rotate(-20deg); } to { transform:rotate(25deg); } }
+@keyframes block { 0%,100% { transform:translateY(0); opacity:1; } 50% { transform:translateY(-6px); opacity:.6; } }
+@keyframes pala { from { transform:rotate(-25deg); } to { transform:rotate(15deg); } }
+@keyframes agacha { from { transform:rotate(0); } to { transform:rotate(6deg); } }
+@keyframes tambor { to { stroke-dashoffset:-30; } }
+@keyframes motor { from { transform:translateY(0); } to { transform:translateY(.8px); } }
+@media (prefers-reduced-motion: reduce) { #enc .obra * { animation:none !important; } }
 #enc .emp { font-size:13px; opacity:.85; } #enc h1 { margin:2px 0 0; font-size:21px; }
 #enc select { margin-top:6px; width:100%; padding:10px; border-radius:10px; border:0; font:600 15px system-ui; color:#1d2733; background:#f2f4f7; }
 main { max-width:1180px; margin:-36px auto 0; padding:0 12px 96px; display:grid; gap:12px; position:relative; }
@@ -77,6 +96,13 @@ nav#nav .mic svg { width:26px; height:26px; }
 .cal-semana, .cal-anio { display:grid; gap:6px; } .cal-anio { grid-template-columns:repeat(3,1fr); }
 .semdia, .mesbtn { display:flex; justify-content:space-between; align-items:center; gap:8px; border:1px solid var(--borde); background:var(--tarjeta); color:var(--texto); border-radius:10px; padding:10px; font:inherit; text-align:left; cursor:pointer; }
 .mesbtn { flex-direction:column; align-items:flex-start; } .mesbtn.con { background:#e6eef7; } .semdia.hoy { border-color:var(--nar); } .semdia.sel { border-color:var(--azul); border-width:2px; }
+.gantt-caja { overflow-x:auto; } .gantt-tabla { display:grid; gap:6px; }
+.gantt-fila { display:grid; grid-template-columns:110px 1fr; align-items:center; gap:6px; font-size:12px; }
+.gantt-fila.cab { color:var(--mu); font-size:10px; } .gantt-cab { display:grid; } .gantt-cab span { border-left:1px solid var(--borde); padding-left:2px; }
+.gantt-nom { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.gantt-pista { position:relative; height:18px; background-image:linear-gradient(90deg, var(--borde) 1px, transparent 1px); border-radius:4px; }
+.gantt-barra { position:absolute; top:2px; bottom:2px; background:#bcd3ea; border-radius:4px; overflow:hidden; } .gantt-barra.atrasada { background:#f4c7c7; }
+.gantt-barra i { display:block; height:100%; background:var(--verde); } .gantt-hoy { position:absolute; top:-3px; bottom:-3px; width:2px; background:var(--rojo); }
 .pestanas { display:flex; gap:6px; overflow-x:auto; }
 .pestanas button { flex:none; border:1px solid var(--borde); background:var(--tarjeta); color:var(--texto); border-radius:999px; padding:8px 14px; font:inherit; font-size:13px; }
 .pestanas button.on { background:var(--azul); border-color:var(--azul); color:#fff; font-weight:700; }
@@ -146,7 +172,20 @@ tr.tot td { background:var(--amarillo); color:#111; font-weight:800; }
 <aside id="side"></aside>
 <div>
   <header id="enc">
-    <svg class="obra" aria-hidden="true" viewBox="0 0 390 200" preserveAspectRatio="xMaxYMid meet" fill="none" stroke="#e5e9ee" stroke-width="2" stroke-linecap="round"><path d="M250 160V70M277 160V70M304 160V70M331 160V70M250 70H331M250 100H331M250 130H331M250 160H331"/><path d="M250 100L277 70M304 130L331 100" stroke-width="1.2"/><path d="M350 175V22M360 175V22M350 40L360 30M350 60L360 50M350 80L360 70M350 100L360 90M350 120L360 110M350 140L360 130"/><path d="M200 22H385M200 30H360M220 22L230 30M260 22L270 30M300 22L310 30M340 22L350 30M355 22V8L385 22M355 8L210 22"/><rect x="372" y="22" width="12" height="8" fill="#e5e9ee"/><path d="M240 30V58M236 58H244M240 58L222 61M240 58L258 61"/><rect x="218" y="61" width="44" height="5" fill="#e5e9ee" stroke="none"/><path d="M0 175H390" stroke-width="1.5"/><path d="M15 175V155H60V175M15 165H60M27 155V165M38 165V175M49 155V165"/><circle cx="70" cy="140" r="4"/><path d="M70 144V160M70 160L65 174M70 160L75 174M70 150L60 156"/><path d="M95 175V166H130V175"/><circle cx="112" cy="141" r="4"/><path d="M112 145V155M112 155L108 166M112 155L116 166M112 150L124 160"/><path d="M140 172H228M210 150H228V172H210Z"/><circle cx="155" cy="172" r="6"/><circle cx="190" cy="172" r="6"/><circle cx="218" cy="172" r="6"/><ellipse cx="175" cy="152" rx="28" ry="13" transform="rotate(-15 175 152)"/><path d="M160 145L168 162M178 141L186 158M146 158L128 166"/></svg>
+    <svg class="obra" aria-hidden="true" viewBox="0 0 390 200" preserveAspectRatio="xMaxYMid meet" fill="none" stroke="#e5e9ee" stroke-width="2" stroke-linecap="round">
+      <path d="M250 160V70M277 160V70M304 160V70M331 160V70M250 70H331M250 100H331M250 130H331M250 160H331"/><path d="M250 100L277 70M304 130L331 100" stroke-width="1.2"/>
+      <path d="M350 175V22M360 175V22M350 40L360 30M350 60L360 50M350 80L360 70M350 100L360 90M350 120L360 110M350 140L360 130"/>
+      <g class="a-pluma"><path d="M200 22H385M200 30H360M220 22L230 30M260 22L270 30M300 22L310 30M340 22L350 30M355 22V8L385 22M355 8L210 22"/><rect x="372" y="22" width="12" height="8" fill="#e5e9ee"/>
+        <g class="a-carro"><g class="a-carga"><path d="M240 30V58M236 58H244M240 58L222 61M240 58L258 61"/><rect x="218" y="61" width="44" height="5" fill="#e5e9ee" stroke="none"/></g></g></g>
+      <path d="M0 175H390" stroke-width="1.5"/>
+      <path d="M15 175V155H60V175M15 165H60M27 155V165M38 165V175M49 155V165"/><rect class="a-block" x="49" y="146" width="11" height="8" fill="#e5e9ee" stroke="none"/>
+      <circle cx="70" cy="140" r="4"/><path d="M70 144V160M70 160L65 174M70 160L75 174"/><path class="a-brazo" d="M70 150L60 156"/>
+      <path d="M95 175V166H130V175"/>
+      <g class="a-palero"><circle cx="112" cy="141" r="4"/><path d="M112 145V155M112 155L108 166M112 155L116 166"/><path class="a-pala" d="M112 150L124 160"/></g>
+      <g class="a-camion"><path d="M140 172H228M210 150H228V172H210Z"/><circle cx="155" cy="172" r="6"/><circle cx="190" cy="172" r="6"/><circle cx="218" cy="172" r="6"/>
+        <ellipse cx="175" cy="152" rx="28" ry="13" transform="rotate(-15 175 152)"/><ellipse class="a-tambor" cx="175" cy="152" rx="22" ry="9" transform="rotate(-15 175 152)" stroke-dasharray="6 9"/>
+        <path d="M146 158L128 166"/><path class="a-chorro" d="M128 166V172" stroke-dasharray="2 3"/></g>
+    </svg>
     <div class="emp" id="sub"></div><h1 id="titulo">Control de Obra</h1>
   </header>
   <main id="app"><div class="c"><p class="mu">Cargando…</p></div></main>

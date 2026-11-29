@@ -105,8 +105,8 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   });
   await p.click('nav >> text=Corte'); await p.click('nav >> text=Inicio');
   await p.click('nav >> text=Corte'); await p.click('nav >> text=Inicio');
-  await p.waitForSelector('text=Costo por m² de construcción');
-  ok(await p.isVisible('text=Pagado por m²'), 'costo por m²: con 200 m² muestra pagado por m²');
+  await p.waitForSelector('h3:has-text("Proveedores")');
+  ok((await p.textContent('.kpis')).includes('$26.00'), 'costo por m² arriba: $5,200 / 200 m² = $26.00');
   ok(await p.isVisible('text=1 cambio(s) por aprobar') && await p.isVisible('text=1 compra(s) por pagar'), 'alertas reales: cambios por aprobar y compras por pagar');
   if (process.env.CAPTURAS) {
     await p.screenshot({ path: process.env.CAPTURAS + '/v2_celular.png', fullPage: true });
@@ -323,6 +323,19 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   ok(await p.locator('.mesbtn.con').count() >= 1, 'calendario: vista de año marca los meses con registros');
   await p.click('.pestanas >> text=Semana');
   ok(await p.locator('.semdia').count() === 7, 'calendario: vista de semana con 7 días');
+  await p.click('.pestanas >> text=Programa');
+  await p.waitForSelector('.gantt-tabla');
+  ok(await p.locator('.gantt-barra').count() === 2 && await p.locator('.gantt-barra.atrasada').count() === 1, 'calendario: programa tipo Gantt con barras por concepto y atrasado en rojo');
+
+  // 6f3. Proveedores por oficio en Inicio y permisos en Documentación.
+  await p.click('nav >> text=Inicio'); await p.waitForSelector('#app >> text=Calendario de obra');
+  ok(await p.isVisible('h3:has-text("Proveedores")') && await p.isVisible('summary:has-text("Herrería")') && !(await p.isVisible('text=Costo por m² de construcción')), 'inicio: proveedores por oficio en lugar del costo por m²');
+  await p.click('summary:has-text("Herrería")'); await p.fill('.per[open] input[placeholder="Nombre del proveedor"]', 'Herrería López'); await p.click('.per[open] button:has-text("+ Agregar en Herrería")');
+  await p.waitForTimeout(300);
+  ok(await p.evaluate(() => window.__llamadas.some((x) => x[0] === 'insert' && x[1] === 'proveedores' && x[2][0].giro === 'herreria' && x[2][0].nombre === 'Herrería López')), 'inicio: agregar proveedor queda en su oficio');
+  await p.click('summary:has-text("Documentación")'); await p.click('.mod button:has-text("Permisos y licencias")');
+  await p.waitForSelector('text=Subir plano o documento');
+  ok(await p.evaluate(() => [...document.querySelectorAll('select')].some((s) => s.value === 'permiso')), 'documentación: permisos y licencias abre con ese tipo elegido');
 
   // 6g. Reporte en PDF.
   await p.evaluate(() => { window.print = () => { window.__impreso = true; }; });
