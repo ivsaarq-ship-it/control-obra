@@ -871,7 +871,9 @@ window.crearClienteSupabase = function (cfg) {
       const fecha = fechaISO(r.fecha) || fechas[i] || null;
       if (!fecha) errores.push(r.fecha ? 'Fecha no válida' : 'Falta la fecha');
       const m = monto(r.monto);
-      if (!(m > 0)) errores.push('Monto no válido');
+      // Devolución: monto negativo permitido solo si el concepto dice "devolución" (resta del total).
+      const esDevolucion = base(r.concepto).includes('devolucion') && m < 0;
+      if (!(m > 0) && !esDevolucion) errores.push('Monto no válido');
       const estado = base(r.estado);
       if (estado !== 'pagado' && estado !== 'comprometido') errores.push('Estado no válido');
       const nombreTipo = CATEGORIAS[base(cat)];
