@@ -131,7 +131,7 @@ window.CONFIG = {
   minutosBloqueoInactividad: 15,   // 15 min sin usar la app (abierta o cerrada): pide huella o PIN
 };
 </script>
-<script data-version="1.6.0-20261129004507">// id: core.vigia · tipo: proceso_base · módulo: core · deps: core.configuracion
+<script data-version="1.6.1-20261129012000">// id: core.vigia · tipo: proceso_base · módulo: core · deps: core.configuracion
 // Si la app no arranca: muestra qué pasó con botón "Reparar" (borra caché y recarga) y avisa el error al servidor
 // (tabla errores_app) para poder arreglarlo sin pedirle nada al dueño. Se repara sola 1 vez por versión.
 (function (raiz) {
@@ -871,9 +871,8 @@ window.crearClienteSupabase = function (cfg) {
       const fecha = fechaISO(r.fecha) || fechas[i] || null;
       if (!fecha) errores.push(r.fecha ? 'Fecha no válida' : 'Falta la fecha');
       const m = monto(r.monto);
-      // Devolución: monto negativo permitido solo si el concepto dice "devolución" (resta del total).
-      const esDevolucion = base(r.concepto).includes('devolucion') && m < 0;
-      if (!(m > 0) && !esDevolucion) errores.push('Monto no válido');
+      // Montos negativos permitidos (devoluciones, abonos); 0 o no numérico no.
+      if (!isFinite(m) || m === 0) errores.push('Monto no válido');
       const estado = base(r.estado);
       if (estado !== 'pagado' && estado !== 'comprometido') errores.push('Estado no válido');
       const nombreTipo = CATEGORIAS[base(cat)];
@@ -1315,7 +1314,7 @@ window.crearClienteSupabase = function (cfg) {
     const msg = h('p', { class: 'mu', role: 'status' });
     const form = h('form', { class: 'form', onsubmit: async (ev) => {
       ev.preventDefault(); const d = new FormData(form); const monto = num(d.get('monto'));
-      if (!(monto > 0)) { msg.textContent = 'Escribe un monto mayor a 0'; return; }
+      if (!monto) { msg.textContent = 'Escribe un monto distinto de 0 (negativo si es devolución)'; return; }
       try {
         const fila = { tipo_id: tipo, concepto_id: d.get('concepto_id') || null, fecha: d.get('fecha') || hoy(), monto, estado,
           nota: d.get('nota').trim() || null, proveedor: d.get('proveedor').trim() || null, comprobante: d.get('comprobante').trim() || null };
@@ -1326,7 +1325,7 @@ window.crearClienteSupabase = function (cfg) {
     } },
       dic ? h('div', { class: 'c', style: 'background:#fff7ec' }, h('div', { class: 'mu' }, 'Escuché:'), h('div', { class: 'b' }, '«' + dic.texto + '»'),
         h('div', { class: 'mu' }, dic.monto ? 'Revisa y toca Guardar.' : 'No escuché el monto: escríbelo.'), h('div', { class: 'b' + (otraObra ? ' nar' : ''), id: 'obraDictada' }, 'Obra: ' + obraDestino.nombre), h('button', { type: 'button', class: 'btn lig', onclick: () => ctx.dictar() }, '🎤 Repetir')) : null,
-      h('label', {}, 'Monto', h('input', { name: 'monto', type: 'number', step: '0.01', min: '0', inputMode: 'decimal', required: true, value: ed ? String(ed.monto) : dic && dic.monto ? String(dic.monto) : '', style: 'font-size:22px;font-weight:700' })),
+      h('label', {}, 'Monto', h('input', { name: 'monto', type: 'number', step: '0.01', inputMode: 'decimal', required: true, value: ed ? String(ed.monto) : dic && dic.monto ? String(dic.monto) : '', style: 'font-size:22px;font-weight:700' })),
       h('label', {}, 'Descripción', h('input', { name: 'nota', placeholder: 'Ej. Cemento 120 bultos', value: (ed ? ed.nota : dic && dic.nota) || '' })),
       h('div', { class: 'lbl' }, 'Tipo'), chips,
       h('label', {}, 'Concepto', h('select', { name: 'concepto_id', onchange: () => { auto = false; pista.textContent = ''; } }, h('option', { value: '' }, 'Sin concepto (gasto general)'), cs.map((c) => h('option', { value: c.id, selected: ed ? ed.concepto_id === c.id : !!dic && dic.concepto_id === c.id }, nombreConcepto(c))))),
@@ -1366,7 +1365,7 @@ window.crearClienteSupabase = function (cfg) {
       const tipos = await ctx.datos.listar('listas', { lista: 'tipo_gasto', activo: true }), r = raiz.clasificarTexto ? raiz.clasificarTexto(texto) : {};
       const form = h('form', { class: 'c form', id: 'formPDF', onsubmit: async (ev) => {
         ev.preventDefault(); const d = new FormData(form), monto = num(d.get('monto'));
-        if (!(monto > 0)) { msg.textContent = 'Escribe un monto mayor a 0'; return; }
+        if (!monto) { msg.textContent = 'Escribe un monto distinto de 0 (negativo si es devolución)'; return; }
         let comprobante = null; const dv = raiz.driveApp ? raiz.driveApp() : null;
         if (dv && dv.disponible()) { try { const id = await dv.subir(f, `${d.get('fecha')} factura ${f.name}`); comprobante = 'https://drive.google.com/file/d/' + id + '/view'; } catch (e) { /* se guarda sin enlace */ } }
         try {
@@ -1376,7 +1375,7 @@ window.crearClienteSupabase = function (cfg) {
         } catch (e) { msg.textContent = 'No se guardó: ' + e.message; }
       } },
         h('div', { class: 'b' }, nombre), h('div', { class: 'mu' }, r.monto ? 'Revisa lo que leí y toca Guardar.' : 'No encontré el total: escríbelo.'),
-        h('label', {}, 'Monto', h('input', { name: 'monto', type: 'number', step: '0.01', min: '0', inputMode: 'decimal', required: true, value: r.monto ? String(r.monto) : '' })),
+        h('label', {}, 'Monto', h('input', { name: 'monto', type: 'number', step: '0.01', inputMode: 'decimal', required: true, value: r.monto ? String(r.monto) : '' })),
         h('label', {}, 'Descripción', h('input', { name: 'nota', placeholder: 'Ej. Factura de material' })),
         h('div', { class: 'grid2' }, h('label', {}, 'Fecha', h('input', { name: 'fecha', type: 'date', value: r.fecha || hoy() })), h('label', {}, 'Proveedor', h('input', { name: 'proveedor', value: r.proveedor || '' }))),
         h('div', { class: 'grid2' }, h('label', {}, 'Tipo', h('select', { name: 'tipo_id' }, tipos.map((t) => h('option', { value: t.id }, t.valor)))),
@@ -2266,7 +2265,7 @@ window.crearClienteSupabase = function (cfg) {
   };
 })(window);
 </script>
-</head><body data-version="1.6.0-20261129004507">
+</head><body data-version="1.6.1-20261129012000">
 <!-- id: acceso.pantalla · tipo: pantalla · módulo: acceso · deps: acceso.reglas, core.app -->
 <div id="portada"><img src="iconos/portada.jpg" alt="IVSa Proyecto &amp; Construcción"></div>
 <section id="acceso">
