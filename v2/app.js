@@ -133,7 +133,12 @@ function pantallaArranque() {
           guardado.set('empresa', empresaId); guardado.set('proyecto', proyectoId);
           arrancar();
         } catch (e) { msg.textContent = mensaje(e); ev.target.disabled = false; }
-      } }, 'Crear'), msg));
+      } }, 'Crear'),
+      h('button', { class: 'btn o2', onclick: (ev) => {
+        if (!est.empresa) emp.value = emp.value || 'Mi empresa';
+        proy.value = 'Proyecto de prueba'; locs.value = 'Local 1, Local 2';
+        ev.target.previousElementSibling.click();
+      } }, 'Usar proyecto de prueba (sin datos reales)'), msg));
 }
 
 // ───────── Inicio ─────────
