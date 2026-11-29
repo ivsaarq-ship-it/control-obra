@@ -185,6 +185,102 @@ function tarjetaProveedores(provs) {
   return h('div', { class: 'c', style: 'display:grid;gap:8px' }, h('h3', { style: 'margin:0' }, 'Proveedores'), Object.keys(GIROS).map(grupo), msg);
 }
 
+// ───────── Personal: asistencia de la semana (lunes a sábado), raya, préstamos y lo que falta pagar ─────────
+function semanaRaya() {
+  const d = new Date(hoy() + 'T12:00:00');
+  if (d.getDay() === 0) d.setDate(d.getDate() - 1);           // domingo: la semana que acaba de terminar
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));            // lunes
+  return Array.from({ length: 6 }, (_, i) => { const x = new Date(d); x.setDate(d.getDate() + i); return x.toLocaleDateString('en-CA'); });
+}
+async function datosPersonal() {
+  const pid = est.proyecto.id, dias = semanaRaya();
+  const trab = (await q(sb.from('trabajadores').select('id,nombre,oficio,sueldo_diario').eq('empresa_id', est.empresa.id).is('archivado_en', null)))
+    .filter((t) => t.sueldo_diario != null);
+  const ids = trab.map((t) => t.id);
+  const [asis, contratos, prest] = ids.length ? await Promise.all([
+    q(sb.from('asistencias').select('trabajador_id,fecha,valor').eq('proyecto_id', pid).in('fecha', dias)),
+    q(sb.from('v_contratos_saldo').select('contrato_id,trabajador_id').eq('proyecto_id', pid)),
+    q(sb.from('v_prestamos_saldo').select('trabajador_id,saldo').in('trabajador_id', ids)),
+  ]) : [[], [], []];
+  const cIds = contratos.map((c) => c.contrato_id);
+  const pagos = cIds.length ? (await q(sb.from('pagos_mano_obra').select('contrato_id,tipo,monto,fecha,cancelado_en').in('contrato_id', cIds)))
+    .filter((x) => !x.cancelado_en && x.tipo === 'raya' && dias.includes(x.fecha)) : [];
+  const filas = trab.map((t) => {
+    const mis = Object.fromEntries(asis.filter((a) => a.trabajador_id === t.id).map((a) => [a.fecha, n(a.valor)]));
+    const misC = contratos.filter((c) => c.trabajador_id === t.id).map((c) => c.contrato_id);
+    const diasT = Object.values(mis).reduce((a, v) => a + v, 0), raya = diasT * n(t.sueldo_diario);
+    const pagado = pagos.filter((x) => misC.includes(x.contrato_id)).reduce((a, x) => a + n(x.monto), 0);
+    return { ...t, mis, contrato: misC[0] || null, dias: diasT, raya, pagado, falta: Math.max(0, raya - pagado),
+      prestamo: prest.filter((x) => x.trabajador_id === t.id).reduce((a, x) => a + n(x.saldo), 0) };
+  });
+  return { dias, filas, falta: filas.reduce((a, f) => a + f.falta, 0), hoyTrabajan: filas.filter((f) => n(f.mis[hoy()]) > 0).length };
+}
+const MARCA = { 1: '✓', 0.5: '½', 0: '✗' };
+function tarjetaPersonal(datos) {
+  const caja = h('details', { class: 'per personal', open: est.personalAbierto || false });
+  caja.addEventListener('toggle', () => { est.personalAbierto = caja.open; });
+  const msg = h('p', { class: 'error' });
+  const recargar = async () => { const d = await datosPersonal(); datos = d; dibujar(); };
+  const hacer = (fn) => async (ev) => { msg.textContent = ''; if (ev && ev.target) ev.target.disabled = true;
+    try { await fn(); await recargar(); } catch (e) { msg.textContent = mensaje(e); if (ev && ev.target) ev.target.disabled = false; } };
+  const marcar = (t, f) => hacer(async () => {
+    const actual = t.mis[f], sig = actual === undefined ? 1 : actual === 1 ? 0.5 : actual === 0.5 ? 0 : null;  // ✓ → ½ → ✗ → vacío
+    if (sig === null) await q(sb.from('asistencias').delete().eq('trabajador_id', t.id).eq('fecha', f));
+    else await q(sb.from('asistencias').upsert({ empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, trabajador_id: t.id, fecha: f, valor: sig }, { onConflict: 'trabajador_id,fecha' }));
+  });
+  const contratoDe = async (t) => {
+    if (t.contrato) return t.contrato;
+    const id = uuid();
+    await q(sb.from('contratos_mano_obra').insert({ id, empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, trabajador_id: t.id, forma_pago: 'dia', monto_contratado: 0 }));
+    return id;
+  };
+  const pagar = (t) => hacer(async () => {
+    if (!est.cajas[0]) throw new Error('Primero crea una caja.');
+    await q(sb.from('pagos_mano_obra').insert({ id: uuid(), empresa_id: est.empresa.id, contrato_id: await contratoDe(t), caja_id: est.cajas[0].id, tipo: 'raya', monto: t.falta, fecha: hoy() }));
+  });
+  const nom = h('input', { placeholder: 'Nombre' }), ofi = h('input', { placeholder: 'Oficio (peón, albañil…)' }), sueldo = h('input', { type: 'number', step: 'any', inputmode: 'decimal', placeholder: 'Sueldo por día $' });
+  const pQuien = h('select', {}), pMonto = h('input', { type: 'number', step: 'any', inputmode: 'decimal', placeholder: 'Monto' });
+  function dibujar() {
+    const { dias, filas } = datos;
+    pQuien.replaceChildren(...filas.map((t) => h('option', { value: t.id }, t.nombre)));
+    caja.replaceChildren(
+      h('summary', {}, h('span', { style: 'flex:1' }, h('b', {}, 'Personal'),
+        h('div', { class: 'mu' }, `${datos.hoyTrabajan} trabajando hoy · raya de la semana ${fmt(filas.reduce((a, f) => a + f.raya, 0))}`)),
+        datos.falta > 0 ? h('b', { class: 'rojo' }, fmt(datos.falta)) : h('span', { class: 'tag t1' }, 'Al corriente')),
+      h('div', { class: 'det' },
+        filas.length ? h('div', { style: 'overflow-x:auto' }, h('table', { class: 'raya' },
+          h('thead', {}, h('tr', {}, h('th', {}, 'Nombre'), dias.map((f, i) => h('th', { class: 'c' + (f === hoy() ? ' hoy' : '') }, DIAS_SEM[i][0] + ' ' + f.slice(8))),
+            ['Días', 'Raya', 'Préstamo', 'Pagado', 'Falta'].map((x) => h('th', { class: 'n' }, x)), h('th', {}))),
+          h('tbody', {}, filas.map((t) => h('tr', {},
+            h('td', {}, h('b', {}, t.nombre), h('div', { class: 'mu' }, `${t.oficio || ''} · ${fmt(t.sueldo_diario)}/día`)),
+            dias.map((f) => { const v = t.mis[f]; return h('td', { class: 'c' }, h('button', { class: 'marca m' + (v === undefined ? '' : String(v).replace('.', '')), 'aria-label': `${t.nombre} ${f}`, onclick: marcar(t, f) }, v === undefined ? '·' : MARCA[v])); }),
+            h('td', { class: 'n' }, cant(t.dias)), h('td', { class: 'n' }, fmt(t.raya)), h('td', { class: 'n' }, t.prestamo ? dinero(t.prestamo) : '—'),
+            h('td', { class: 'n verde' }, fmt(t.pagado)), h('td', { class: 'n' + (t.falta > 0 ? ' rojo' : '') }, fmt(t.falta)),
+            h('td', {}, t.falta > 0 ? h('button', { class: 'btn chico', onclick: pagar(t) }, 'Pagar') : null)))),
+          h('tfoot', {}, h('tr', { class: 'tot' }, h('td', { colspan: dias.length + 2 }, 'Total semana'), h('td', { class: 'n' }, fmt(filas.reduce((a, f) => a + f.raya, 0))),
+            h('td', {}), h('td', { class: 'n' }, fmt(filas.reduce((a, f) => a + f.pagado, 0))), h('td', { class: 'n' }, fmt(datos.falta)), h('td', {}))))) 
+          : h('p', { class: 'mu' }, 'Agrega a tu personal con su sueldo por día.'),
+        h('p', { class: 'mu', style: 'margin:0' }, 'Toca el día: ✓ completo → ½ medio día → ✗ faltó → vacío.'),
+        h('details', { class: 'per' }, h('summary', {}, h('b', { style: 'color:var(--nar)' }, '+ Agregar persona')),
+          h('div', { class: 'det' }, nom, ofi, sueldo, h('button', { class: 'btn', onclick: hacer(async () => {
+            if (!nom.value.trim()) throw new Error('Escribe el nombre.');
+            if (!(n(sueldo.value) > 0)) throw new Error('Escribe el sueldo por día.');
+            await q(sb.from('trabajadores').insert({ id: uuid(), empresa_id: est.empresa.id, nombre: nom.value.trim(), oficio: ofi.value.trim() || null, sueldo_diario: n(sueldo.value) }));
+            nom.value = ''; ofi.value = ''; sueldo.value = '';
+          }) }, 'Agregar'))),
+        filas.length ? h('details', { class: 'per' }, h('summary', {}, h('b', { style: 'color:var(--nar)' }, '+ Préstamo o adelanto')),
+          h('div', { class: 'det' }, h('div', { class: 'grid2' }, pQuien, pMonto), h('button', { class: 'btn', onclick: hacer(async () => {
+            if (!(n(pMonto.value) > 0)) throw new Error('Escribe el monto.');
+            if (!est.cajas[0]) throw new Error('Primero crea una caja.');
+            await q(sb.from('prestamos').insert({ empresa_id: est.empresa.id, trabajador_id: pQuien.value, proyecto_id: est.proyecto.id, caja_id: est.cajas[0].id, tipo: 'prestamo', monto: n(pMonto.value) }));
+            pMonto.value = '';
+          }) }, 'Registrar préstamo'))) : null,
+        msg));
+  }
+  dibujar();
+  return caja;
+}
+
 // ───────── Inicio ─────────
 async function pantallaInicio() {
   const pid = est.proyecto.id;
@@ -200,6 +296,7 @@ async function pantallaInicio() {
     q(sb.from('v_avance_proyecto').select('avance_real').eq('proyecto_id', pid).maybeSingle()).catch(() => null), // sin la 005 tampoco
     q(sb.from('tramites_obra').select('tipo,nombre,estado,fecha_vencimiento').eq('proyecto_id', pid).is('archivado_en', null)).catch(() => []),
   ]);
+  const personal = await datosPersonal().catch(() => null);
   const faltaManoObra = personas.filter((p) => !p.finiquitado).reduce((s, p) => s + Math.max(0, n(p.falta)), 0);
   const lineas = compras.length ? await q(sb.from('compra_lineas').select('compra_id,descripcion,local_id').in('compra_id', compras.map((c) => c.compra_id))) : [];
   const f = fin || {}, prov = Object.fromEntries(provs.map((p) => [p.id, p.nombre]));
@@ -228,6 +325,8 @@ async function pantallaInicio() {
   const anticipos = compras.filter((c) => n(c.anticipo_sin_recibir) > 0);
   if (anticipos.length) alertas.push(['am', `${anticipos.length} anticipo(s) sin recibir`, dinero(anticipos.reduce((s, c) => s + n(c.anticipo_sin_recibir), 0)), 'inicio']);
   if (vigente > 0 && disponible < 0) alertas.push(['', 'Comprometido arriba del presupuesto', dinero(disponible), 'inicio']);
+  if (personal && [4, 5, 6].includes(new Date().getDay()) && personal.falta > 0)
+    alertas.push(['am', `Para el sábado necesitas ${fmt(personal.falta)} para las rayas`, dinero(personal.falta), 'inicio']);
   tramites.filter((t) => t.estado === 'aprobado' && t.fecha_vencimiento && t.fecha_vencimiento <= new Date(Date.now() + 30 * 864e5).toLocaleDateString('en-CA'))
     .forEach((t) => alertas.push([t.fecha_vencimiento < hoy() ? '' : 'am', `${t.tipo === 'otro' ? t.nombre : (TRAMITES[t.tipo] || [''])[0]} ${t.fecha_vencimiento < hoy() ? 'vencido' : 'por vencer'}`, fechaCorta(t.fecha_vencimiento), 'tramites']));
 
@@ -285,6 +384,7 @@ async function pantallaInicio() {
     tabla,
     compras.length ? h('div', { class: 'c solo-cel' }, h('h3', {}, 'Últimas compras'),
       compras.slice(0, 5).map((c) => h('div', { class: 'mov' }, h('span', {}, linea1(c.compra_id).descripcion || '—', h('div', { class: 'mu' }, prov[c.proveedor_id] || '')), dinero(c.comprometido)))) : null,
+    personal ? tarjetaPersonal(personal) : null,
     h('div', { class: 'sec' }, 'Módulos'),
     h('div', { class: 'modulos' }, MODULOS.map(([t, items]) => h('details', { class: 'mod' }, h('summary', {}, t),
       h('div', {}, items.map(([nom, v]) => v ? h('button', { onclick: () => ir(v) }, nom) : h('span', { class: 'pronto' }, nom, ' · pronto')))))));

@@ -103,6 +103,9 @@ nav#nav .mic svg { width:26px; height:26px; }
 .gantt-pista { position:relative; height:18px; background-image:linear-gradient(90deg, var(--borde) 1px, transparent 1px); border-radius:4px; }
 .gantt-barra { position:absolute; top:2px; bottom:2px; background:#bcd3ea; border-radius:4px; overflow:hidden; } .gantt-barra.atrasada { background:#f4c7c7; }
 .gantt-barra i { display:block; height:100%; background:var(--verde); } .gantt-hoy { position:absolute; top:-3px; bottom:-3px; width:2px; background:var(--rojo); }
+table.raya th.c, table.raya td.c { text-align:center; padding:4px 2px; } table.raya th.hoy { color:var(--nar); }
+.marca { width:34px; height:34px; border-radius:8px; border:1px solid var(--borde); background:var(--tarjeta); color:var(--mu); font:700 15px system-ui; cursor:pointer; }
+.marca.m1 { background:#e3f6ea; color:var(--verde); border-color:var(--verde); } .marca.m05 { background:#fff1dc; color:#a75b00; border-color:var(--nar); } .marca.m0 { background:#fde2e2; color:var(--rojo); border-color:var(--rojo); }
 .pestanas { display:flex; gap:6px; overflow-x:auto; }
 .pestanas button { flex:none; border:1px solid var(--borde); background:var(--tarjeta); color:var(--texto); border-radius:999px; padding:8px 14px; font:inherit; font-size:13px; }
 .pestanas button.on { background:var(--azul); border-color:var(--azul); color:#fff; font-weight:700; }

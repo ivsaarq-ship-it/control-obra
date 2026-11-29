@@ -9,7 +9,7 @@ window.__llamadas = [];
 window.__db = { empresas: [], proyectos: [], locales: [], cajas: [], proveedores: [], materiales: [], cambios: [], compra_lineas: [], conceptos_obra: [{ id: 'k1', proyecto_id: '*', nombre: 'Concreto', etapa: 'obra_negra', orden: 3 }], v_costo_etapa: [], v_costo_concepto: [],
   v_proyecto_finanzas: [], v_cajas_saldo: [], v_existencias: [], v_costo_local: [], v_compras_resumen: [],
   v_contratos_saldo: [], contratos_mano_obra: [], pagos_mano_obra: [], trabajadores: [], prestamos: [],
-  v_avance_concepto: [], v_avance_proyecto: [], avances_obra: [], presupuestos: [], partidas: [], v_partidas_detalle: [], generadores: [], insumos_apu: [], pagos: [], v_prestamos_saldo: [], fotos_obra: [], tareas_obra: [], planos_obra: [], tramites_obra: [] };
+  v_avance_concepto: [], v_avance_proyecto: [], avances_obra: [], presupuestos: [], partidas: [], v_partidas_detalle: [], generadores: [], insumos_apu: [], pagos: [], v_prestamos_saldo: [], fotos_obra: [], tareas_obra: [], planos_obra: [], tramites_obra: [], asistencias: [] };
 window.__sesion = window.__sesionInicial;
 function consulta(tabla) {
   let filas = () => (window.__db[tabla] || []).slice(), filtros = [], unico = false, ins = null, upd = null;
@@ -20,6 +20,7 @@ function consulta(tabla) {
     insert(x) { ins = Array.isArray(x) ? x : [x]; return api; },
     update(x) { upd = x; return api; },
     delete() { upd = {}; return api; },
+    upsert(x) { ins = Array.isArray(x) ? x : [x]; return api; },
     then(ok, mal) {
       if (upd) { const d = filas().filter((r) => filtros.every((f) => f(r))); d.forEach((r) => Object.assign(r, upd));
         window.__llamadas.push(['update', tabla, upd]); return Promise.resolve({ data: d, error: null }).then(ok, mal); }
@@ -347,6 +348,22 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   await p.setInputFiles('.per[open] input[data-foto=camara]', { name: 'lic.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64') });
   await p.locator('.per[open] button:has-text("Subir documento")').click(); await p.waitForTimeout(500);
   ok(await p.evaluate(() => window.__llamadas.some((x) => x[0] === 'insert' && x[1] === 'planos_obra' && x[2][0].tramite_id === 'tr1' && x[2][0].disciplina === 'permiso')), 'permisos: foto del permiso ligada al trámite');
+
+  // 6h. Personal: asistencia de la semana y raya.
+  await p.evaluate(() => { const e = window.__db.empresas[0].id; window.__db.trabajadores.push({ id: 'w1', empresa_id: e, nombre: 'Chuy', oficio: 'Peón', sueldo_diario: 450, archivado_en: null }); });
+  await p.click('nav >> text=Corte'); await p.click('nav >> text=Inicio'); await p.waitForSelector('summary:has-text("Personal")');
+  await p.click('summary:has-text("Personal")');
+  ok(await p.locator('table.raya thead th.c').count() === 6, 'personal: tabla de lunes a sábado');
+  await p.click('button[aria-label^="Chuy"] >> nth=0'); await p.waitForTimeout(300);
+  ok(await p.evaluate(() => window.__llamadas.some((x) => x[0] === 'insert' && x[1] === 'asistencias' && x[2][0].valor === 1 && x[2][0].trabajador_id === 'w1')), 'personal: tocar el día marca día completo');
+  await p.evaluate(() => { const pr = window.__db.proyectos[0].id; const d = [...document.querySelectorAll('table.raya thead th.c')].length;
+    window.__db.asistencias.length = 0;
+    const lunes = (() => { const x = new Date(); if (x.getDay() === 0) x.setDate(x.getDate() - 1); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; })();
+    [1, 1, 0.5].forEach((v, i) => { const f = new Date(lunes); f.setDate(lunes.getDate() + i); window.__db.asistencias.push({ proyecto_id: pr, trabajador_id: 'w1', fecha: f.toLocaleDateString('en-CA'), valor: v }); }); });
+  await p.click('nav >> text=Corte'); await p.click('nav >> text=Inicio'); await p.waitForSelector('summary:has-text("Personal")');
+  ok((await p.textContent('.personal summary')).includes('$1,125.00'), 'personal: 2.5 días × $450 = $1,125 por pagar');
+  const dia = new Date().getDay();
+  if ([4, 5, 6].includes(dia)) ok(await p.isVisible('text=Para el sábado necesitas $1,125.00 para las rayas'), 'personal: jueves a sábado avisa cuánto sacar para rayas');
 
   // 6g. Reporte en PDF.
   await p.evaluate(() => { window.print = () => { window.__impreso = true; }; });
