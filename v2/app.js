@@ -5,6 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
+const VERSION = 'v24'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 const $app = document.getElementById('app'), $nav = document.getElementById('nav');
 function h(tag, attrs, ...hijos) {
@@ -101,7 +102,8 @@ function mostrarCompleto(d) {
 document.addEventListener('toggle', (e) => { const d = e.target; if (d.open && d.matches && d.matches('.mod, .per')) setTimeout(() => mostrarCompleto(d), 30); }, true);
 document.addEventListener('click', (e) => {
   const sm = e.target.closest && e.target.closest('.mod > summary, .per > summary');
-  if (sm) setTimeout(() => { if (sm.parentElement.open) mostrarCompleto(sm.parentElement); }, 120);
+  const d = sm && sm.parentElement;
+  if (d) setTimeout(() => { if (d.isConnected && d.open) mostrarCompleto(d); }, 120);
 });
 window.addEventListener('popstate', (e) => { if (est.empresa) ir((e.state && e.state.vista) || 'inicio', true); });
 
@@ -392,7 +394,17 @@ async function pantallaInicio() {
     personal ? tarjetaPersonal(personal) : null,
     h('div', { class: 'sec' }, 'Módulos'),
     h('div', { class: 'modulos' }, MODULOS.map(([t, items]) => h('details', { class: 'mod' }, h('summary', {}, t),
-      h('div', {}, items.map(([nom, v]) => v ? h('button', { onclick: () => ir(v) }, nom) : h('span', { class: 'pronto' }, nom, ' · pronto')))))));
+      h('div', {}, items.map(([nom, v]) => v ? h('button', { onclick: () => ir(v) }, nom) : h('span', { class: 'pronto' }, nom, ' · pronto')))))),
+    h('p', { class: 'mu', style: 'text-align:center;margin:8px 0 0' }, `Versión ${VERSION} · `, h('button', { class: 'btn-discreto', onclick: actualizarApp }, 'Buscar actualización')));
+}
+// Borra lo guardado en el celular y vuelve a bajar la app (por si se quedó una versión vieja).
+async function actualizarApp() {
+  avisar('Actualizando…');
+  try {
+    if ('caches' in window) await Promise.all((await caches.keys()).map((k) => caches.delete(k)));
+    if (navigator.serviceWorker) await Promise.all((await navigator.serviceWorker.getRegistrations()).map((r) => r.unregister()));
+  } catch (e) { /* sigue */ }
+  location.replace(location.pathname + '?v=' + Date.now());
 }
 
 // Módulos de Inicio: 4 rectángulos que se despliegan. Sin pantalla todavía = "pronto".
