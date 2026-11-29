@@ -471,11 +471,23 @@ async function pantallaProyectos() {
 
 const PANTALLAS = { proyectos: pantallaProyectos, inicio: pantallaInicio, compra: pantallaCompra, materiales: pantallaMateriales, cajas: pantallaCajas };
 
+// Primera vez: entra directo con un proyecto de prueba (se cambia o archiva después en Proyectos).
+async function crearPrueba() {
+  let empresaId = est.empresa && est.empresa.id;
+  if (!empresaId) { empresaId = uuid(); await q(sb.from('empresas').insert({ id: empresaId, nombre: 'Mi empresa' })); }
+  const proyectoId = uuid();
+  await q(sb.from('proyectos').insert({ id: proyectoId, empresa_id: empresaId, nombre: 'Proyecto de prueba' }));
+  await q(sb.from('locales').insert(['Local 1', 'Local 2'].map((nombre) => ({ empresa_id: empresaId, proyecto_id: proyectoId, nombre }))));
+  const cajas = await q(sb.from('cajas').select('id').eq('empresa_id', empresaId).limit(1));
+  if (!cajas.length) await q(sb.from('cajas').insert({ empresa_id: empresaId, nombre: 'Caja grande', tipo: 'grande' }));
+  guardado.set('empresa', empresaId); guardado.set('proyecto', proyectoId);
+}
+
 async function arrancar() {
   try {
     const { data } = await sb.auth.getSession();
     if (!data.session) return pantallaEntrar();
-    if (!(await cargarContexto())) return pantallaArranque();
+    if (!(await cargarContexto())) { await crearPrueba(); if (!(await cargarContexto())) return pantallaArranque(); }
     ir(est.vista || 'inicio');
   } catch (e) { pintar('Control de Obra', '', h('p', { class: 'error' }, mensaje(e)), h('button', { class: 'btn o2', onclick: arrancar }, 'Reintentar')); }
 }

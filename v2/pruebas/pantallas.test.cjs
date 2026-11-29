@@ -68,16 +68,11 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   ok(await p.isVisible('text=Mandar enlace'), 'sin sesión se ve la pantalla de entrar');
   await p.close();
 
-  // 2. Primera vez: crea empresa, proyecto, locales y caja grande.
+  // 2. Primera vez: entra directo con proyecto de prueba.
   p = await pagina({ user: { id: 'u1' } });
-  await p.waitForSelector('text=Crear');
-  await p.fill('input[placeholder^="Ej. IVSa"]', 'Mi empresa');
-  await p.fill('input[placeholder^="Ej. Plaza"]', 'Plaza prueba');
-  await p.fill('input[placeholder^="Ej. Local 1"]', 'Local 1, Local 2');
-  await p.click('text=Crear');
   await p.waitForSelector('text=Registrar compra / ticket');
   const ins = await p.evaluate(() => window.__llamadas.filter((x) => x[0] === 'insert').map((x) => x[1] + ':' + x[2].length));
-  ok(ins.join() === 'empresas:1,proyectos:1,locales:2,cajas:1', 'primera vez crea empresa, proyecto, 2 locales y caja grande');
+  ok(ins.join() === 'empresas:1,proyectos:1,locales:2,cajas:1', 'primera vez entra directo: crea proyecto de prueba, 2 locales y caja');
 
   // 3. Inicio: negativos en rojo.
   await p.evaluate(() => {
@@ -171,8 +166,6 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   // 7. Voz: llena el borrador y NO guarda.
   p = await pagina({ user: { id: 'u1' } }, '3 cubetas de pintura por 2700 en Comex, lo debo, ya llegó');
   await p.evaluate(() => { /* la base falsa se reinicia por página */ });
-  await p.waitForSelector('text=Crear');
-  await p.fill('input[placeholder^="Ej. IVSa"]', 'E'); await p.fill('input[placeholder^="Ej. Plaza"]', 'P'); await p.click('text=Crear');
   await p.waitForSelector('text=Registrar compra / ticket'); await p.click('text=Registrar compra / ticket');
   await p.click('nav .mic');
   await p.waitForSelector('text=Borrador de voz');
