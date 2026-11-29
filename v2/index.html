@@ -68,6 +68,15 @@ nav#nav .mic svg { width:26px; height:26px; }
 .fotos { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; } .fotos figure { margin:0; } .fotos img { width:100%; aspect-ratio:1; object-fit:cover; border-radius:8px; display:block; }
 .fotos figcaption { font-size:11px; color:var(--mu); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .previa { max-width:120px; max-height:120px; border-radius:8px; display:block; margin-bottom:6px; }
+.cal-mes { display:grid; grid-template-columns:repeat(7,1fr); gap:4px; } .cal-cab { font-size:11px; color:var(--mu); text-align:center; }
+.dia { border:1px solid var(--borde); background:var(--tarjeta); color:var(--texto); border-radius:8px; min-height:46px; padding:4px 2px; display:grid; align-content:space-between; justify-items:center; font:inherit; font-size:13px; cursor:pointer; }
+.dia.con { background:#e6eef7; } .dia.hoy { border-color:var(--nar); border-width:2px; } .dia.sel { background:var(--azul); color:#fff; }
+@media (prefers-color-scheme: dark) { .dia.con { background:#1c3550; } }
+.puntos { display:flex; gap:2px; flex-wrap:wrap; justify-content:center; } .puntos i { width:6px; height:6px; border-radius:50%; display:block; }
+.p-avance { background:var(--verde); } .p-foto { background:var(--nar); } .p-compra { background:var(--azul); } .p-pago { background:#7b4bc4; } .p-archivo { background:#6b7785; } .p-tarea { background:#c62828; }
+.cal-semana, .cal-anio { display:grid; gap:6px; } .cal-anio { grid-template-columns:repeat(3,1fr); }
+.semdia, .mesbtn { display:flex; justify-content:space-between; align-items:center; gap:8px; border:1px solid var(--borde); background:var(--tarjeta); color:var(--texto); border-radius:10px; padding:10px; font:inherit; text-align:left; cursor:pointer; }
+.mesbtn { flex-direction:column; align-items:flex-start; } .mesbtn.con { background:#e6eef7; } .semdia.hoy { border-color:var(--nar); } .semdia.sel { border-color:var(--azul); border-width:2px; }
 .pestanas { display:flex; gap:6px; overflow-x:auto; }
 .pestanas button { flex:none; border:1px solid var(--borde); background:var(--tarjeta); color:var(--texto); border-radius:999px; padding:8px 14px; font:inherit; font-size:13px; }
 .pestanas button.on { background:var(--azul); border-color:var(--azul); color:#fff; font-weight:700; }

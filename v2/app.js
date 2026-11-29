@@ -81,7 +81,7 @@ function menu() {
     h('button', { class: 'mic', title: 'Dictar compra', 'aria-label': 'Dictar compra', onclick: () => { est.dictar = true; ir('compra'); } }, ic('mic')),
     boton(['compra', 'Ticket']), boton(['corte', 'Corte']));
   const lado = [['inicio', 'Tablero', 'casa'], ['compra', 'Compras', 'ticket'], ['materiales', 'Materiales', 'mat'], ['pagos', 'Pagos a personas', 'pasar'], ['cajas', 'Cajas', 'caja'],
-    ['avance', 'Avance de obra', 'cal'], ['corte', 'Corte del día', 'tabla'], ['tareas', 'Tareas e incidencias', 'alerta'], ['planos', 'Planos y documentos', 'tabla'], ['reporte', 'Reporte en PDF', 'tabla'], ['proyectos', 'Proyectos', 'casa']];
+    ['calendario', 'Calendario de obra', 'cal'], ['avance', 'Avance de obra', 'cal'], ['corte', 'Corte del día', 'tabla'], ['tareas', 'Tareas e incidencias', 'alerta'], ['planos', 'Planos y documentos', 'tabla'], ['reporte', 'Reporte en PDF', 'tabla'], ['proyectos', 'Proyectos', 'casa']];
   document.getElementById('side').replaceChildren(h('div', { class: 'logo' }, 'Control de Obra'),
     ...lado.map(([v, t, i]) => h('button', { class: est.vista === v ? 'on' : '', onclick: () => ir(v) }, ic(i), t)));
 }
@@ -238,7 +238,7 @@ async function pantallaInicio() {
       kpi('Por pagar', n(f.por_pagar) + faltaManoObra, faltaManoObra > 0 ? `compras ${fmt(f.por_pagar)} + mano de obra ${fmt(faltaManoObra)}` : n(f.por_pagar) < 0 ? 'Pagaste de más' : `${porPagar.length} compra(s)`,
         n(f.por_pagar) + faltaManoObra > 0 ? 'rojo' : ''),
       kpi('Disponible del presupuesto', disponible, disponible < 0 ? 'Te pasaste' : 'Presupuesto − comprometido', 'solo-pc')),
-    h('button', { class: 'btn', onclick: () => ir('compra') }, ic('ticket'), 'Registrar compra / ticket'),
+    h('button', { class: 'btn', onclick: () => ir('calendario') }, ic('cal'), 'Calendario de obra'),
     h('div', { class: 'rapidas' },
       h('div', { class: 'rap', onclick: () => ir('pagos') }, h('b', { class: 'signo' }, '$'), 'Pagos'),
       h('div', { class: 'rap', onclick: () => ir('generadores') }, ic('tabla'), 'Generadores'),
@@ -812,6 +812,91 @@ async function pantallaReporte() {
         x.url ? h('img', { src: x.url, alt: x.nota || 'Foto de avance' }) : null, h('figcaption', {}, fechaCorta(x.fecha) + (x.nota ? ' · ' + x.nota : '')))))) : null));
 }
 
+// ───────── Calendario de obra: qué pasó cada día (avances, fotos, compras, pagos, archivos, tareas) ─────────
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const DIAS_SEM = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+const TIPOS_EV = { avance: 'Avances', foto: 'Fotos', compra: 'Compras', pago: 'Pagos a personas', archivo: 'Archivos', tarea: 'Tareas terminadas' };
+const iso = (d) => d.toLocaleDateString('en-CA');
+async function pantallaCalendario() {
+  const pid = est.proyecto.id, opc = (p) => q(p).catch(() => []);
+  est.calVista = est.calVista || 'mes'; est.calFecha = est.calFecha || hoy(); est.calDia = est.calDia || hoy();
+  const [avances, fotosR, compras, provs, personas, tareas, planos] = await Promise.all([
+    opc(sb.from('avances_obra').select('fecha,concepto_id,avance,hecho,cancelado_en').eq('proyecto_id', pid)),
+    opc(sb.from('fotos_obra').select('id,ruta,nota,fecha,tipo,cancelado_en').eq('proyecto_id', pid)),
+    opc(sb.from('v_compras_resumen').select('compra_id,fecha,proveedor_id,comprometido,folio').eq('proyecto_id', pid)),
+    opc(sb.from('proveedores').select('id,nombre').eq('empresa_id', est.empresa.id)),
+    opc(sb.from('v_contratos_saldo').select('contrato_id,trabajador').eq('proyecto_id', pid)),
+    opc(sb.from('tareas_obra').select('titulo,tipo,estado,terminada_en,archivado_en').eq('proyecto_id', pid)),
+    opc(sb.from('planos_obra').select('nombre,version,ruta,fecha,cancelado_en').eq('proyecto_id', pid)),
+  ]);
+  const quien = Object.fromEntries(personas.map((x) => [x.contrato_id, x.trabajador]));
+  const pagosMO = personas.length ? await opc(sb.from('pagos_mano_obra').select('fecha,contrato_id,tipo,monto,cancelado_en').in('contrato_id', Object.keys(quien))) : [];
+  const concepto = Object.fromEntries(est.conceptos.map((c) => [c.id, c.nombre])), prov = Object.fromEntries(provs.map((x) => [x.id, x.nombre]));
+  const ev = {}, add = (f, e) => { if (f) (ev[String(f).slice(0, 10)] ||= []).push(e); };
+  avances.filter((a) => !a.cancelado_en).forEach((a) => add(a.fecha, { t: 'avance', txt: `${concepto[a.concepto_id] || 'Concepto'}: ${n(a.avance)}%` + (a.hecho ? ' · ' + a.hecho : '') }));
+  fotosR.filter((x) => !x.cancelado_en).forEach((x) => add(x.fecha, { t: 'foto', foto: x }));
+  compras.forEach((c) => add(c.fecha, { t: 'compra', txt: (prov[c.proveedor_id] || 'Sin proveedor') + (c.folio ? ' · ' + c.folio : ''), v: c.comprometido }));
+  pagosMO.filter((x) => !x.cancelado_en).forEach((x) => add(x.fecha, { t: 'pago', txt: `${quien[x.contrato_id]} · ${x.tipo}`, v: x.monto }));
+  planos.filter((x) => !x.cancelado_en).forEach((x) => add(x.fecha, { t: 'archivo', txt: `${x.nombre} v${x.version}`, ruta: x.ruta }));
+  tareas.filter((t) => !t.archivado_en && t.estado === 'hecha' && t.terminada_en).forEach((t) => add(new Date(t.terminada_en).toLocaleDateString('en-CA'), { t: 'tarea', txt: t.titulo }));
+
+  const ref = new Date(est.calFecha + 'T12:00:00'), vista = est.calVista;
+  const mover = (k) => {
+    const d = new Date(ref);
+    if (vista === 'dia') d.setDate(d.getDate() + k); else if (vista === 'semana') d.setDate(d.getDate() + 7 * k);
+    else if (vista === 'mes') d.setMonth(d.getMonth() + k, 1); else d.setFullYear(d.getFullYear() + k, 0, 1);
+    est.calFecha = iso(d); if (vista === 'dia') est.calDia = est.calFecha; pantallaCalendario();
+  };
+  const puntos = (f) => { const ts = new Set((ev[f] || []).map((e) => e.t)); return h('span', { class: 'puntos' }, Object.keys(TIPOS_EV).filter((t) => ts.has(t)).map((t) => h('i', { class: 'p-' + t }))); };
+  const elegir = (f) => () => { est.calDia = f; pantallaCalendario(); };
+  const celda = (f, etiqueta) => h('button', { class: 'dia' + (f === est.calDia ? ' sel' : '') + (f === hoy() ? ' hoy' : '') + ((ev[f] || []).length ? ' con' : ''),
+    'aria-label': f, onclick: elegir(f) }, h('span', {}, etiqueta), puntos(f));
+  const lunes = (d) => { const x = new Date(d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
+
+  let titulo, cuerpo;
+  if (vista === 'mes') {
+    const y = ref.getFullYear(), m = ref.getMonth(), primero = new Date(y, m, 1, 12), dias = new Date(y, m + 1, 0).getDate();
+    titulo = `${MESES[m]} ${y}`;
+    cuerpo = h('div', { class: 'cal-mes' }, DIAS_SEM.map((d) => h('span', { class: 'cal-cab' }, d)),
+      Array.from({ length: (primero.getDay() + 6) % 7 }, () => h('span', {})),
+      Array.from({ length: dias }, (_, i) => celda(iso(new Date(y, m, i + 1, 12)), String(i + 1))));
+  } else if (vista === 'semana') {
+    const l = lunes(ref), ds = Array.from({ length: 7 }, (_, i) => { const d = new Date(l); d.setDate(l.getDate() + i); return d; });
+    titulo = `Semana del ${ds[0].getDate()} ${MESES[ds[0].getMonth()].slice(0, 3)} al ${ds[6].getDate()} ${MESES[ds[6].getMonth()].slice(0, 3)}`;
+    cuerpo = h('div', { class: 'cal-semana' }, ds.map((d, i) => { const f = iso(d), es = ev[f] || [];
+      return h('button', { class: 'semdia' + (f === est.calDia ? ' sel' : '') + (f === hoy() ? ' hoy' : ''), onclick: elegir(f) },
+        h('b', {}, `${DIAS_SEM[i]} ${d.getDate()}`), h('span', { class: 'mu' }, es.length ? `${es.length} registro(s)` : 'Sin registros'), puntos(f)); }));
+  } else if (vista === 'anio') {
+    const y = ref.getFullYear(); titulo = String(y);
+    cuerpo = h('div', { class: 'cal-anio' }, MESES.map((nm, m) => {
+      const pref = `${y}-${String(m + 1).padStart(2, '0')}`, k = Object.keys(ev).filter((f) => f.startsWith(pref)), total = k.reduce((s, f) => s + ev[f].length, 0);
+      return h('button', { class: 'mesbtn' + (total ? ' con' : ''), onclick: () => { est.calVista = 'mes'; est.calFecha = pref + '-01'; pantallaCalendario(); } },
+        h('b', {}, nm.slice(0, 3)), h('span', { class: 'mu' }, total ? `${k.length} día(s) con registros` : '—'));
+    }));
+  } else { titulo = new Date(est.calDia + 'T12:00:00').toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); cuerpo = null; }
+
+  // Detalle del día elegido: un desplegable por tipo.
+  const delDia = ev[est.calDia] || [];
+  const fotosDia = await conUrls(delDia.filter((e) => e.t === 'foto').map((e) => e.foto)).catch(() => []);
+  const verArchivo = (ruta) => async () => { const { data } = await sb.storage.from('archivos').createSignedUrl(ruta, 600); if (data) window.open(data.signedUrl, '_blank', 'noopener'); };
+  const bloque = (t) => {
+    const es = delDia.filter((e) => e.t === t); if (!es.length) return null;
+    return h('details', { class: 'per', open: true }, h('summary', {}, h('span', {}, h('i', { class: 'p-' + t, style: 'display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px' }), h('b', {}, TIPOS_EV[t])), h('span', { class: 'mu' }, String(es.length))),
+      h('div', { class: 'det' }, t === 'foto' ? h('div', { class: 'fotos' }, fotosDia.map((x) => h('figure', {}, x.url ? h('img', { src: x.url, alt: x.nota || 'Foto', loading: 'lazy' }) : null, h('figcaption', {}, x.nota || (x.tipo === 'ticket' ? 'Ticket' : 'Avance')))))
+        : es.map((e) => h('div', { class: 'mov' }, h('span', {}, e.txt), e.ruta ? h('button', { class: 'btn o2 chico', onclick: verArchivo(e.ruta) }, 'Ver') : e.v != null ? dinero(e.v) : null))));
+  };
+  const vistaBtn = (v, txt) => h('button', { class: vista === v ? 'on' : '', onclick: () => { est.calVista = v; if (v === 'dia') est.calFecha = est.calDia; pantallaCalendario(); } }, txt);
+  pintar('Calendario de obra', est.proyecto.nombre,
+    h('div', { class: 'pestanas' }, vistaBtn('dia', 'Día'), vistaBtn('semana', 'Semana'), vistaBtn('mes', 'Mes'), vistaBtn('anio', 'Año')),
+    h('div', { class: 'c' },
+      h('div', { class: 'row', style: 'margin-bottom:8px' }, h('button', { class: 'btn o2 chico', 'aria-label': 'Anterior', onclick: () => mover(-1) }, '‹'),
+        h('b', { style: 'text-transform:capitalize' }, titulo), h('button', { class: 'btn o2 chico', 'aria-label': 'Siguiente', onclick: () => mover(1) }, '›')),
+      cuerpo,
+      h('div', { class: 'leyenda', style: 'flex-wrap:wrap' }, Object.entries(TIPOS_EV).map(([t, txt]) => h('span', {}, h('i', { class: 'p-' + t, style: 'border-radius:50%' }), txt)))),
+    vista !== 'dia' ? h('div', { class: 'sec' }, new Date(est.calDia + 'T12:00:00').toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' })) : null,
+    delDia.length ? Object.keys(TIPOS_EV).map(bloque) : h('div', { class: 'c mu' }, 'Ese día no hay registros.'));
+}
+
 // Pantallas que todavía no existen: avisan en vez de fallar.
 const pantallaPronto = (titulo, texto) => async () => pintar(titulo, est.proyecto.nombre, h('div', { class: 'c' }, h('h3', {}, 'En construcción'), h('p', { class: 'mu' }, texto)));
 
@@ -1073,7 +1158,7 @@ async function pantallaProyectos() {
 }
 
 const PANTALLAS = { proyectos: pantallaProyectos, inicio: pantallaInicio, compra: pantallaCompra, materiales: pantallaMateriales, cajas: pantallaCajas,
-  corte: pantallaCorte, pagos: pantallaPagos, tareas: pantallaTareas, planos: pantallaPlanos, reporte: pantallaReporte,
+  corte: pantallaCorte, pagos: pantallaPagos, tareas: pantallaTareas, planos: pantallaPlanos, reporte: pantallaReporte, calendario: pantallaCalendario,
   avance: pantallaAvance,
   generadores: pantallaGeneradores };
 

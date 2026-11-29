@@ -80,7 +80,7 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
 
   // 2. Primera vez: entra directo con proyecto de prueba.
   p = await pagina({ user: { id: 'u1' } });
-  await p.waitForSelector('text=Registrar compra / ticket');
+  await p.waitForSelector('#app >> text=Calendario de obra');
   const ins = await p.evaluate(() => window.__llamadas.filter((x) => x[0] === 'insert').map((x) => x[1] + ':' + x[2].length));
   ok(ins.join() === 'empresas:1,proyectos:1,cajas:1', 'primera vez entra directo: crea proyecto de prueba y caja');
 
@@ -131,14 +131,14 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   ok(await p.isVisible('text=Ferretería Centro') && (await p.textContent('.kpis')).includes('$800.00'), 'corte del día: suma solo las compras de hoy ($800)');
   await p.goBack();
   await p.waitForSelector('text=Requiere tu atención');
-  ok(await p.isVisible('text=Registrar compra / ticket'), 'atrás regresa a Inicio en vez de salir de la app');
+  ok(await p.isVisible('#app >> text=Calendario de obra'), 'atrás regresa a Inicio en vez de salir de la app');
 
   await p.selectOption('#titulo select', '+');
   await p.waitForSelector('text=Nuevo proyecto u obra');
   ok(await p.isVisible('text=Guardar cambios'), 'proyectos: se ve la lista con m² editables');
   await p.click('nav >> text=Inicio');
   // 4. Compra: no guarda si falta algo; luego manda todo en un solo paso.
-  await p.click('text=Registrar compra / ticket');
+  await p.click('nav >> text=Ticket');
   await p.waitForSelector('text=Guardar compra');
   await p.click('text=Guardar compra');
   ok((await p.textContent('.error')).includes('¿Ya llegó?'), 'sin datos no guarda y dice qué falta');
@@ -153,7 +153,7 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   await p.setInputFiles('input[data-foto=galeria]', { name: 't.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64') });
   ok((await p.textContent('.grande')).includes('$2,500.00'), 'total del ticket: $2,500.00');
   await p.click('text=Guardar compra');
-  await p.waitForSelector('text=Registrar compra / ticket');
+  await p.waitForSelector('#app >> text=Calendario de obra');
   const rpc = await p.evaluate(() => window.__llamadas.find((x) => x[1] === 'registrar_compra_rapida')[2].p);
   ok(rpc.ya_llego === true && rpc.pago_monto === 1000 && rpc.caja_id && rpc.lineas[0].cantidad === 10 && rpc.lineas[0].precio_unitario === 250 && rpc.proveedor_nombre === 'Ferretería Centro',
      'manda compra con entrega, pago parcial de $1,000, caja y renglón');
@@ -311,6 +311,19 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   await p.click('button:has-text("Subir")'); await p.waitForTimeout(300);
   const pl = await p.evaluate(() => ({ up: window.__llamadas.findLast((x) => x[0] === 'upload'), ins: window.__llamadas.find((x) => x[1] === 'planos_obra'), emp: window.__db.empresas[0].id }));
   ok(pl.ins && pl.ins[2][0].nombre === 'Planta arquitectónica' && pl.ins[2][0].ruta === pl.up[1] && pl.up[1].startsWith(pl.emp + '/'), 'planos: sube el archivo a la carpeta de la empresa y registra la versión');
+  // 6f2. Calendario de obra: mes con puntos por día y detalle del día.
+  await p.evaluate(() => { const pr = window.__db.proyectos[0], f = new Date().toLocaleDateString('en-CA');
+    window.__db.avances_obra.push({ proyecto_id: pr.id, fecha: f, concepto_id: 'k1', avance: 45, hecho: 'colado' });
+    window.__db.fotos_obra.push({ id: 'fx', proyecto_id: pr.id, ruta: 'e/p/fx.jpg', nota: 'losa', fecha: f, tipo: 'avance' }); });
+  await p.click('nav >> text=Inicio'); await p.click('#app button:has-text("Calendario de obra")');
+  await p.waitForSelector('.cal-mes');
+  ok(await p.locator('.dia.hoy .p-avance').count() === 1 && await p.locator('.dia.hoy .p-foto').count() === 1, 'calendario: el día de hoy marca avance y foto');
+  ok(await p.isVisible('text=Concreto: 45% · colado') && await p.isVisible('figcaption:has-text("losa")'), 'calendario: el detalle del día muestra avances y fotos');
+  await p.click('.pestanas >> text=Año');
+  ok(await p.locator('.mesbtn.con').count() >= 1, 'calendario: vista de año marca los meses con registros');
+  await p.click('.pestanas >> text=Semana');
+  ok(await p.locator('.semdia').count() === 7, 'calendario: vista de semana con 7 días');
+
   // 6g. Reporte en PDF.
   await p.evaluate(() => { window.print = () => { window.__impreso = true; }; });
   await p.click('nav >> text=Inicio'); await p.click('summary:has-text("Comunicación")'); await p.click('.mod button:has-text("Reporte en PDF")');
@@ -323,7 +336,7 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   // 7. Voz: llena el borrador y NO guarda.
   p = await pagina({ user: { id: 'u1' } }, '3 cubetas de pintura por 2700 en Comex, lo debo, ya llegó');
   await p.evaluate(() => { /* la base falsa se reinicia por página */ });
-  await p.waitForSelector('text=Registrar compra / ticket'); await p.click('text=Registrar compra / ticket');
+  await p.waitForSelector('#app >> text=Calendario de obra'); await p.click('nav >> text=Ticket');
   await p.click('nav .mic');
   await p.waitForSelector('text=Borrador de voz');
   const v = await p.evaluate(() => JSON.parse(localStorage.getItem('co2:borrador_compra')));
