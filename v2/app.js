@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v66'; // súbela junto con CACHE en sw.js
+const VERSION = 'v67'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -558,7 +558,7 @@ async function datosUtilidad() {
   });
   const conVenta = filas.filter((f) => f.venta > 0), ventaT = conVenta.reduce((a, f) => a + f.venta, 0), utilT = conVenta.reduce((a, f) => a + f.utilidad, 0);
   const conMeta = conVenta.filter((f) => f.meta != null), metaT = conMeta.length ? conMeta.reduce((a, f) => a + f.meta, 0) + conVenta.filter((f) => f.meta == null).reduce((a, f) => a + Math.max(0, f.utilidad), 0) : null;
-  return { ventaT, metaT, filas, obra: filas.find((f) => f.id === est.proyecto.id), pctTotal: ventaT > 0 ? (100 * utilT) / ventaT : null, utilTotal: utilT, hayVenta: conVenta.length > 0 };
+  return { costoT: filas.reduce((a, f) => a + f.costo, 0), ventaT, metaT, filas, obra: filas.find((f) => f.id === est.proyecto.id), pctTotal: ventaT > 0 ? (100 * utilT) / ventaT : null, utilTotal: utilT, hayVenta: conVenta.length > 0 };
 }
 const verUtilidad = () => guardado.get('verUtilidad') !== false;
 // Tira chica al pie de la franja azul de Inicio: % total, % de esta obra, utilidad general y el ojito para ocultarla.
@@ -566,6 +566,8 @@ const verUtilidad = () => guardado.get('verUtilidad') !== false;
 const ojoSvg = (abierto) => { const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('viewBox', '0 0 32 24'); svg.setAttribute('width', '28'); svg.setAttribute('height', '21');
   svg.innerHTML = abierto ? '<path d="M16 2v20" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>' : '<path d="M4 12h24" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>';
   return svg; };
+const MONTOS_UT = { ninguno: 'Solo porcentaje', utilidad: 'Porcentaje + utilidad $', gasto: 'Porcentaje + gasto total $' };
+const modoMonto = () => (MONTOS_UT[guardado.get('utilMonto')] ? guardado.get('utilMonto') : 'utilidad');
 function tiraUtilidad(d) {
   const enc = document.getElementById('enc'); if (!enc || !d) return;
   const viejo = document.getElementById('utilidad-tira'); if (viejo) viejo.remove();
@@ -581,13 +583,14 @@ function tiraUtilidad(d) {
     if (!visible) return h('div', { class: 'ut-c ut-mini' }, barra ? h('div', { class: 'ut-bar' }, barra) : null); // ojo cerrado: solo la barra
     return h('div', { class: 'ut-c' }, h('div', { class: 'ut-l' }, h('span', { class: 'ut-t' }, titulo), pv), h('div', { class: 'ut-l2' }, barra ? h('div', { class: 'ut-bar' }, barra) : null, pz));
   };
-  const o = d.obra, metaO = o && o.meta != null && o.venta > 0 ? (100 * o.meta) / o.venta : null;
+  const modo = modoMonto(), o = d.obra, metaO = o && o.meta != null && o.venta > 0 ? (100 * o.meta) / o.venta : null;
   const metaT = d.ventaT > 0 && d.metaT != null ? (100 * d.metaT) / d.ventaT : null;
   const tira = h('div', { id: 'utilidad-tira' },
     [
-      tarjeta('Esta obra', o ? o.pct : null, o && o.venta > 0 ? o.utilidad : null, metaO, true),
-      tarjeta('General', d.pctTotal, d.hayVenta ? d.utilTotal : null, metaT, true)],
-    h('button', { class: 'ojo-ut', 'aria-label': visible ? 'Ocultar cifras de utilidad' : 'Mostrar cifras de utilidad', onclick: (e) => { e.stopPropagation(); guardado.set('verUtilidad', !visible); tiraUtilidad(d); } }, ojoSvg(visible)));
+      tarjeta('Esta obra', o ? o.pct : null, modo === 'gasto' ? (o ? o.costo : null) : (modo === 'utilidad' && o && o.venta > 0 ? o.utilidad : null), metaO, true),
+      tarjeta('General', d.pctTotal, modo === 'gasto' ? d.costoT : (modo === 'utilidad' && d.hayVenta ? d.utilTotal : null), metaT, true)],
+    h('button', { class: 'ojo-ut', 'aria-label': visible ? 'Ocultar cifras de utilidad' : 'Mostrar cifras de utilidad', onclick: (e) => { e.stopPropagation(); guardado.set('verUtilidad', !visible); tiraUtilidad(d); } }, ojoSvg(visible)),
+    h('button', { class: 'ojo-ut flecha-ut', 'aria-label': 'Elegir qué se muestra de la utilidad', onclick: () => ir('utilidad') }, '›'));
   enc.classList.add('con-ut');
   $app.prepend(tira);
 }
@@ -625,6 +628,9 @@ async function pantallaUtilidad() {
   pintar('Utilidad', est.empresa.nombre,
     h('div', { class: 'c row' }, h('span', {}, h('b', {}, 'Cifras de utilidad en Inicio'), h('div', { class: 'mu' }, visible ? 'Se ven arriba en Inicio' : 'Ocultas: solo se ve la barra')),
       h('button', { class: 'btn ' + (visible ? 'o2' : '') + ' chico', onclick: () => { guardado.set('verUtilidad', !visible); pantallaUtilidad(); } }, visible ? 'Desactivar' : 'Activar')),
+    h('div', { class: 'c', style: 'display:grid;gap:8px' }, h('b', {}, 'Qué se ve en las tarjetas de Inicio'),
+      h('div', { class: 'pestanas', style: 'flex-wrap:wrap' }, Object.keys(MONTOS_UT).map((k) => h('button', { class: modoMonto() === k ? 'on' : '', onclick: () => { guardado.set('utilMonto', k); pantallaUtilidad(); } }, MONTOS_UT[k]))),
+      h('div', { class: 'mu' }, 'El porcentaje siempre aparece. El monto es opcional y se cambia al instante.')),
     h('div', { class: 'kpis' },
       h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Utilidad total'), h('div', { class: 'v' }, oc(d.pctTotal == null ? '—' : Math.round(d.pctTotal) + '%'))),
       h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Esta obra'), h('div', { class: 'v' }, oc(d.obra && d.obra.pct != null ? Math.round(d.obra.pct) + '%' : '—'))),

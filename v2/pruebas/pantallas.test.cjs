@@ -466,7 +466,7 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
   ok(tu.includes('General36%$10,800'), 'utilidad: $30,000 venta − $19,200 gastado (compras + mano de obra + proveedor) = 36% y $10,800');
   await cap(p, 'utilidad_tira');
   await p.click('.ojo-ut'); await p.waitForTimeout(100);
-  ok(await p.isVisible('#utilidad-tira') && (await p.textContent('#utilidad-tira')).trim() === '' && await p.locator('.ut-mini .ut-bar i').count() === 2, 'utilidad: ojo cerrado deja solo las barras, sin letras ni cifras');
+  ok(await p.isVisible('#utilidad-tira') && (await p.textContent('#utilidad-tira')).trim() === '›' && await p.locator('.ut-mini .ut-bar i').count() === 2, 'utilidad: ojo cerrado deja solo las barras, sin letras ni cifras');
   await p.click('nav >> text=Corte'); await p.click('nav >> text=Inicio'); await p.waitForSelector('#utilidad-tira'); await p.waitForTimeout(500);
   ok(!(await p.textContent('#utilidad-tira')).includes('%'), 'utilidad: oculta sigue oculta al volver a Inicio');
   await cap(p, 'utilidad_oculta');
@@ -475,6 +475,14 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
   await p.click('.c.row button:has-text("Activar")'); await p.waitForSelector('.c.row button:has-text("Desactivar")');
   ok(true, 'utilidad: se vuelve a prender desde Control → Utilidad');
   ok(await p.isVisible('.ut-obra .verde:has-text("$10,800.00 (36%)")') && !(await p.isVisible('#utilidad-tira')), 'utilidad: sección en Control por obra (y la tira solo en Inicio)');
+  await p.click('button:has-text("Solo porcentaje")');
+  await p.click('nav >> text=Inicio'); await p.waitForSelector('#utilidad-tira'); await p.waitForTimeout(1100);
+  ok(!(await p.textContent('#utilidad-tira')).includes('$'), 'utilidad: "Solo porcentaje" quita el monto de las tarjetas');
+  await p.click('.flecha-ut'); await p.waitForSelector('text=Qué se ve en las tarjetas de Inicio');
+  await p.click('button:has-text("gasto total")');
+  await p.click('nav >> text=Inicio'); await p.waitForSelector('#utilidad-tira'); await p.waitForTimeout(1100);
+  ok((await p.textContent('#utilidad-tira')).includes('General36%$19,200'), 'utilidad: la flecha lleva al panel y "gasto total" muestra lo gastado');
+  await p.click('.flecha-ut'); await p.waitForSelector('text=Qué se ve en las tarjetas de Inicio'); await p.click('button:has-text("+ utilidad $")');
   const uo = p.locator('.ut-obra').first();
   await uo.locator('.tres input').nth(2).fill('20'); await p.waitForTimeout(100);
   ok(await uo.locator('.tres input').nth(1).inputValue() === '6000' && await p.isVisible('text=Para lograrlo puedes gastar hasta $24,000.00'), 'utilidad: 20% de $30,000 = $6,000 planeados; gasto máximo $24,000');
