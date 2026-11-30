@@ -5,8 +5,11 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v32'; // súbela junto con CACHE en sw.js
+const VERSION = 'v34'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
+// Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
+const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
+const ETIQUETAS = ['Calendario de obra', 'Pagos', 'Generadores', 'Avance de obra', 'Proveedores', 'Personal de obra', 'Control', 'Planeación', 'Documentación', 'Comunicación'];
 // Campo que se vacía al tocarlo (para escribir de nuevo sin borrar); si se deja vacío, regresa lo que tenía.
 function vaciarAlTocar(inp) {
   let antes = '';
@@ -65,7 +68,7 @@ const ETAPAS = { obra_negra: 'Obra negra', obra_gris: 'Obra gris', obra_blanca: 
 const nombreLocal = (id) => (est.locales.find((l) => l.id === id) || {}).nombre || 'General';
 
 async function cargarContexto() {
-  const empresas = await q(sb.from('empresas').select('id,nombre').is('archivado_en', null).order('creado_en'));
+  const empresas = await q(sb.from('empresas').select('id,nombre,etiquetas').is('archivado_en', null).order('creado_en')).catch(() => q(sb.from('empresas').select('id,nombre').is('archivado_en', null).order('creado_en')));
   if (!empresas.length) return false;
   est.empresa = empresas.find((e) => e.id === guardado.get('empresa')) || empresas[0];
   est.proyectos = await q(sb.from('proyectos').select('*').eq('empresa_id', est.empresa.id).is('archivado_en', null).order('creado_en'));
@@ -81,7 +84,45 @@ async function cargarContexto() {
   return true;
 }
 
+// ───────── Menú general ☰ (arriba a la derecha): ir a secciones y cambiar nombres ─────────
+function botonMenuGeneral() {
+  const enc = document.getElementById('enc');
+  if (document.getElementById('menu-gral')) return;
+  const svg = document.createElementNS(SVGNS, 'svg'); svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('class', 'i');
+  const pth = document.createElementNS(SVGNS, 'path'); pth.setAttribute('d', 'M4 7h16M4 12h16M4 17h16'); svg.append(pth);
+  enc.append(h('button', { id: 'menu-gral', 'aria-label': 'Menú', onclick: abrirMenuGeneral }, svg));
+}
+function abrirMenuGeneral() {
+  document.querySelectorAll('.panel-menu, .velo').forEach((x) => x.remove());
+  const cerrar = () => { panel.remove(); velo.remove(); };
+  const velo = h('div', { class: 'velo', onclick: () => cerrar() });
+  const ir2 = (v) => () => { cerrar(); ir(v); };
+  const empresa = h('input', { value: est.empresa.nombre, 'aria-label': 'Nombre de la empresa' });
+  const campos = ETIQUETAS.map((t) => [t, h('input', { value: et(t), placeholder: t, 'aria-label': 'Nombre para ' + t })]);
+  const msg = h('p', { class: 'error' });
+  const panel = h('aside', { class: 'panel-menu', role: 'dialog', 'aria-label': 'Menú general' },
+    h('div', { class: 'row' }, h('b', {}, 'Menú'), h('button', { class: 'btn o2 chico', 'aria-label': 'Cerrar', onclick: () => cerrar() }, '✕')),
+    h('div', { class: 'sec' }, 'Ir a'),
+    h('div', { class: 'menu-lista' }, [['proyectos', 'Proyectos'], ['cajas', 'Cajas'], ['materiales', 'Materiales'], ['tareas', 'Tareas e incidencias'],
+      ['planos', 'Planos y documentos'], ['tramites', 'Permisos y licencias'], ['reporte', 'Reporte en PDF'], ['corte', 'Corte del día']].map(([v, t]) => h('button', { onclick: ir2(v) }, t))),
+    h('details', { class: 'per' }, h('summary', {}, h('b', {}, 'Editar nombres')),
+      h('div', { class: 'det' }, h('label', {}, 'Empresa', empresa), campos.map(([t, inp]) => h('label', {}, t, inp)),
+        h('button', { class: 'btn', onclick: async (ev) => {
+          ev.target.disabled = true; msg.textContent = '';
+          const etiquetas = {}; campos.forEach(([t, inp]) => { const v = inp.value.trim(); if (v && v !== t) etiquetas[t] = v; });
+          try {
+            await q(sb.from('empresas').update({ nombre: empresa.value.trim() || est.empresa.nombre, etiquetas }).eq('id', est.empresa.id));
+            est.empresa.nombre = empresa.value.trim() || est.empresa.nombre; est.empresa.etiquetas = etiquetas;
+            avisar('Nombres guardados'); cerrar(); ir(est.vista);
+          } catch (e) { msg.textContent = mensaje(e); ev.target.disabled = false; }
+        } }, 'Guardar nombres'), msg)),
+    h('div', { class: 'menu-lista' }, h('button', { onclick: () => { cerrar(); actualizarApp(); } }, `Buscar actualización (versión ${VERSION})`),
+      h('button', { onclick: async () => { cerrar(); await sb.auth.signOut(); } }, 'Salir')));
+  document.body.append(velo, panel);
+}
+
 function menu() {
+  botonMenuGeneral();
   // Barra de abajo: solo texto, igual en todas las pantallas.
   const boton = ([v, t]) => h('button', { class: est.vista === v ? 'on' : '', onclick: () => ir(v) }, t);
   $nav.hidden = false;
@@ -194,7 +235,7 @@ function tarjetaProveedores(provs) {
         }) }, `+ Agregar en ${GIROS[g]}`)));
   };
   const caja = h('details', { class: 'per proveedores', open: est.provAbierto || false },
-    h('summary', {}, h('span', { style: 'flex:1' }, h('b', {}, 'Proveedores'),
+    h('summary', {}, h('span', { style: 'flex:1' }, h('b', {}, et('Proveedores')),
       h('div', { class: 'mu' }, `${provs.length} registrado(s) · ordenados por oficio`))),
     h('div', { class: 'det' }, h('div', { class: 'giros' }, Object.keys(GIROS).map(grupo)), msg));
   caja.addEventListener('toggle', () => { est.provAbierto = caja.open; });
@@ -260,7 +301,7 @@ function tarjetaPersonal(datos) {
     const { dias, filas } = datos;
     pQuien.replaceChildren(...filas.map((t) => h('option', { value: t.id }, t.nombre)));
     caja.replaceChildren(
-      h('summary', {}, h('span', { style: 'flex:1' }, h('b', {}, 'Personal de obra'),
+      h('summary', {}, h('span', { style: 'flex:1' }, h('b', {}, et('Personal de obra')),
         h('div', { class: 'mu' }, `${datos.hoyTrabajan} trabajando hoy · raya de la semana ${fmt(filas.reduce((a, f) => a + f.raya, 0))}`)),
         datos.falta > 0 ? h('b', { class: 'rojo' }, fmt(datos.falta)) : h('span', { class: 'tag t1' }, 'Al corriente')),
       h('div', { class: 'det' },
@@ -325,7 +366,7 @@ async function pantallaInicio() {
   const colorAvance = avance < 25 ? 'var(--rojo)' : avance < 50 ? 'var(--nar)' : avance < 75 ? '#d4a106' : 'var(--verde)';
   // Solo indicador (no abre nada): la barra se llena y el número sube al entrar.
   const numAv = h('div', { class: 'v', style: `color:${colorAvance}` }, '0%'), barraAv = h('i', { class: 'llenar', style: `width:0;background:${colorAvance}` });
-  const kpiAvance = h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Avance de obra'), numAv, h('div', { class: 'barra' }, barraAv),
+  const kpiAvance = h('div', { class: 'kpi' }, h('div', { class: 't' }, et('Avance de obra')), numAv, h('div', { class: 'barra' }, barraAv),
     h('div', { class: 't' }, avProy ? 'promedio por concepto' : 'sin registros aún'));
   requestAnimationFrame(() => requestAnimationFrame(() => { barraAv.style.width = avance + '%'; }));
   const t0 = performance.now(), subir = (t) => { const k = Math.min(1, (t - t0) / 900); numAv.textContent = Math.round(avance * k) + '%'; if (k < 1) requestAnimationFrame(subir); };
@@ -374,9 +415,9 @@ async function pantallaInicio() {
 
   // Selector de proyecto con menú propio de la app (no el del teléfono).
   const menuP = h('div', { class: 'menu-proy', hidden: true, role: 'menu' },
+    h('button', { role: 'menuitem', class: 'nuevo', onclick: () => { menuP.hidden = true; ir('nuevoProyecto'); } }, '+ Nuevo proyecto'),
     est.proyectos.map((p) => h('button', { role: 'menuitem', class: p.id === est.proyecto.id ? 'on' : '', onclick: () => { menuP.hidden = true; if (p.id !== est.proyecto.id) { guardado.set('proyecto', p.id); arrancar(); } } },
-      h('span', {}, p.nombre), p.id === est.proyecto.id ? h('span', {}, '✓') : null)),
-    h('button', { role: 'menuitem', class: 'nuevo', onclick: () => { menuP.hidden = true; ir('proyectos'); } }, '+ Nuevo proyecto / administrar'));
+      h('span', {}, p.nombre), p.id === est.proyecto.id ? h('span', {}, '✓') : null)));
   const btnP = h('button', { class: 'sel-proy', 'aria-haspopup': 'menu', onclick: (e) => {
     e.stopPropagation();
     // El menú se pone directo en la página para que quede encima de todo.
@@ -396,11 +437,11 @@ async function pantallaInicio() {
       kpi('Por pagar', n(f.por_pagar) + faltaManoObra, faltaManoObra > 0 ? 'compras + mano de obra' : n(f.por_pagar) < 0 ? 'Pagaste de más' : `${porPagar.length} compra(s)`,
         n(f.por_pagar) + faltaManoObra > 0 ? 'rojo' : ''),
       kpi('Disponible del presupuesto', disponible, disponible < 0 ? 'Te pasaste' : 'Presupuesto − comprometido', 'solo-pc')),
-    h('button', { class: 'btn', onclick: () => ir('calendario') }, ic('cal'), 'Calendario de obra'),
+    h('button', { class: 'btn', onclick: () => ir('calendario') }, ic('cal'), et('Calendario de obra')),
     h('div', { class: 'rapidas' },
-      h('div', { class: 'rap', onclick: () => ir('pagos') }, h('b', { class: 'signo' }, '$'), 'Pagos'),
-      h('div', { class: 'rap', onclick: () => ir('generadores') }, ic('tabla'), 'Generadores'),
-      h('div', { class: 'rap', onclick: () => ir('avance') }, ic('cal'), 'Avance de obra')),
+      h('div', { class: 'rap', onclick: () => ir('pagos') }, h('b', { class: 'signo' }, '$'), et('Pagos')),
+      h('div', { class: 'rap', onclick: () => ir('generadores') }, ic('tabla'), et('Generadores')),
+      h('div', { class: 'rap', onclick: () => ir('avance') }, ic('cal'), et('Avance de obra'))),
     h('div', { class: 'sec' }, 'Requiere tu atención'),
     alertas.length ? alertas.map(([cl, t, d, v]) => h('div', { class: 'al ' + cl, onclick: () => ir(v) }, ic('alerta'), t, h('span', { class: 'd' }, d)))
       : h('div', { class: 'al ok' }, ic('ok'), 'Todo en orden'),
@@ -414,10 +455,9 @@ async function pantallaInicio() {
       compras.slice(0, 5).map((c) => h('div', { class: 'mov' }, h('span', {}, linea1(c.compra_id).descripcion || '—', h('div', { class: 'mu' }, prov[c.proveedor_id] || '')), dinero(c.comprometido)))) : null,
     personal ? tarjetaPersonal(personal) : null,
     h('div', { class: 'sec' }, 'Módulos'),
-    h('div', { class: 'modulos' }, MODULOS.map(([t, items]) => h('details', { class: 'mod' }, h('summary', {}, t),
+    h('div', { class: 'modulos' }, MODULOS.map(([t, items]) => h('details', { class: 'mod' }, h('summary', {}, et(t)),
       h('div', {}, items.map(([nom, v]) => v ? h('button', { onclick: () => ir(v) }, nom) : h('span', { class: 'pronto' }, nom, ' · pronto')))))),
     h('p', { class: 'mu', style: 'text-align:center;margin:8px 0 0' }, `Versión ${VERSION} · `, h('button', { class: 'btn-discreto', onclick: actualizarApp }, 'Buscar actualización')));
-  empresaEditable();
 }
 // Nombre de la empresa (arriba en Inicio): se toca y se cambia, para quien use la app con su propia empresa.
 function empresaEditable() {
@@ -543,7 +583,7 @@ async function pantallaPagos() {
   const nom = h('input', { placeholder: 'Nombre' }), oficio = h('input', { placeholder: 'Oficio (maestro, herrero, carpintero…)' });
   const forma = h('select', {}, Object.entries(FORMAS).map(([v, t]) => h('option', { value: v }, t)));
   const contratado = num('Monto contratado (total)');
-  pintar('Pagos', est.proyecto.nombre, pestanasPagos('personas'),
+  pintar(et('Pagos'), est.proyecto.nombre, pestanasPagos('personas'),
     h('div', { class: 'kpis' },
       h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Dado'), h('div', { class: 'v verde' }, fmt(suma('pagado')))),
       h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Falta'), h('div', { class: 'v rojo' }, fmt(faltaTotal))),
@@ -597,7 +637,7 @@ async function pantallaProveedores() {
             await q(sb.from('pagos').insert({ id: uuid(), empresa_id: est.empresa.id, proyecto_id: pid, compra_id: c.compra_id, monto: n(monto.value), metodo: metodo.value, caja_id: caja.value || null }));
           }) }, 'Pagar'))] : null);
     })));
-  pintar('Pagos', est.proyecto.nombre, pestanasPagos('proveedores'),
+  pintar(et('Pagos'), est.proyecto.nombre, pestanasPagos('proveedores'),
     h('div', { class: 'kpis' },
       h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Pagado'), h('div', { class: 'v verde' }, fmt(suma(compras, 'pagado')))),
       h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Se debe'), h('div', { class: 'v rojo' }, fmt(Math.max(0, suma(compras, 'por_pagar'))))),
@@ -630,7 +670,7 @@ async function pantallaBitacora() {
     ...avances.filter((a) => !a.cancelado_en).map((a) => ({ f: a.fecha, t: 'Avance', d: (concepto[a.concepto_id] || 'Concepto') + (a.hecho ? ' · ' + a.hecho : ''), v: h('b', {}, n(a.avance) + '%'), cl: 't3' })),
   ].filter((i) => i.f).sort((a, b) => String(b.f).localeCompare(String(a.f)));
   const dias = [...new Set(items.map((i) => i.f))];
-  pintar('Pagos', est.proyecto.nombre, pestanasPagos('bitacora'),
+  pintar(et('Pagos'), est.proyecto.nombre, pestanasPagos('bitacora'),
     items.length ? dias.map((d) => h('div', { class: 'c' }, h('h3', {}, fechaCorta(d)),
       items.filter((i) => i.f === d).map((i) => h('div', { class: 'mov' }, h('span', {}, h('span', { class: 'tag ' + i.cl }, i.t), ' ', i.d), i.v))))
       : h('div', { class: 'c mu' }, 'Todavía no hay movimientos.'));
@@ -727,7 +767,7 @@ async function pantallaAvance() {
   const vivos = registros.filter((r) => !r.cancelado_en);
   const foto = selectorFoto('Foto de avance'), fotoNota = h('input', { placeholder: 'Nota de la foto (opcional)' });
   const fotoCon = h('select', {}, h('option', { value: '' }, 'Concepto (opcional)'), conceptos.map((c) => h('option', { value: c.concepto_id }, c.nombre)));
-  pintar('Avance de obra', est.proyecto.nombre,
+  pintar(et('Avance de obra'), est.proyecto.nombre,
     h('div', { class: 'c', style: 'display:grid;gap:10px' }, foto.nodo, fotoCon, fotoNota,
       h('button', { class: 'btn o2', onclick: hacer(async () => {
         if (!foto.archivo()) throw new Error('Toma o elige una foto.');
@@ -1138,7 +1178,7 @@ async function pantallaCalendario() {
         : es.map((e) => h('div', { class: 'mov' }, h('span', {}, e.txt), e.ruta ? h('button', { class: 'btn o2 chico', onclick: verArchivo(e.ruta) }, 'Ver') : e.v != null ? dinero(e.v) : null))));
   };
   const vistaBtn = (v, txt) => h('button', { class: vista === v ? 'on' : '', onclick: () => { est.calVista = v; if (v === 'dia') est.calFecha = est.calDia; pantallaCalendario(); } }, txt);
-  pintar('Calendario de obra', est.proyecto.nombre,
+  pintar(et('Calendario de obra'), est.proyecto.nombre,
     h('div', { class: 'pestanas' }, vistaBtn('dia', 'Día'), vistaBtn('semana', 'Semana'), vistaBtn('mes', 'Mes'), vistaBtn('anio', 'Año'), vistaBtn('programa', 'Programa')),
     h('div', { style: 'display:flex;justify-content:flex-end;margin-top:-4px' }, h('button', { class: 'btn-discreto' + (vista === 'dinamico' ? ' on' : ''), onclick: () => { est.calVista = vista === 'dinamico' ? 'mes' : 'dinamico'; pantallaCalendario(); } }, vista === 'dinamico' ? '← Calendario' : '▦ Vista dinámica')),
     h('div', { class: 'c' },
@@ -1485,17 +1525,33 @@ async function pantallaProyectos() {
           await q(sb.from('conceptos_obra').insert({ empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, nombre: cn.value.trim(), etapa: ce.value, orden: 50 }));
         }) }, '+ Agregar concepto'));
     })(),
-    h('div', { class: 'c', style: 'display:grid;gap:10px' }, h('h3', {}, 'Nuevo proyecto u obra'), h('p', { class: 'mu', style: 'margin:0' }, 'Crea otro proyecto aparte (no cambia el actual).'), nombre, ubic, m2n,
-      h('button', { class: 'btn', onclick: hacer(async () => {
-        if (!nombre.value.trim()) throw new Error('Escribe el nombre del proyecto.');
-        const id = uuid();
-        await q(sb.from('proyectos').insert({ id, empresa_id: est.empresa.id, nombre: nombre.value.trim(), ubicacion: ubic.value.trim() || null, m2_construccion: n(m2n.value) > 0 ? n(m2n.value) : null }));
-        guardado.set('proyecto', id);
-      }) }, 'Crear proyecto')),
+    h('button', { class: 'btn o2', onclick: () => ir('nuevoProyecto') }, '+ Nuevo proyecto'),
     msg);
 }
 
-const PANTALLAS = { proyectos: pantallaProyectos, inicio: pantallaInicio, compra: pantallaCompra, materiales: pantallaMateriales, cajas: pantallaCajas,
+// ───────── Nuevo proyecto (solo el alta: nombre, m², dirección) ─────────
+async function pantallaNuevoProyecto() {
+  const msg = h('p', { class: 'error' });
+  const nombre = h('input', { placeholder: 'Ej. Casa Juárez, Locales Centro' }), ubic = h('input', { placeholder: 'Dirección (opcional)' }),
+    m2n = h('input', { type: 'number', step: 'any', inputmode: 'decimal', placeholder: 'm² de construcción (opcional)' });
+  pintar('Nuevo proyecto', est.empresa.nombre,
+    h('div', { class: 'c', style: 'display:grid;gap:10px' },
+      h('label', {}, 'Nombre del proyecto u obra', nombre), h('label', {}, 'm² de construcción', m2n), h('label', {}, 'Dirección', ubic),
+      h('button', { class: 'btn', onclick: async (ev) => {
+        msg.textContent = '';
+        if (!nombre.value.trim()) { msg.textContent = 'Escribe el nombre del proyecto.'; return; }
+        ev.target.disabled = true;
+        try {
+          const id = uuid();
+          await q(sb.from('proyectos').insert({ id, empresa_id: est.empresa.id, nombre: nombre.value.trim(), ubicacion: ubic.value.trim() || null, m2_construccion: n(m2n.value) > 0 ? n(m2n.value) : null }));
+          guardado.set('proyecto', id); avisar('Proyecto creado: agrega o cambia sus conceptos');
+          await cargarContexto(); ir('proyectos');
+        } catch (e) { msg.textContent = mensaje(e); ev.target.disabled = false; }
+      } }, 'Guardar proyecto'), msg));
+  setTimeout(() => nombre.focus(), 50);
+}
+
+const PANTALLAS = { nuevoProyecto: pantallaNuevoProyecto, proyectos: pantallaProyectos, inicio: pantallaInicio, compra: pantallaCompra, materiales: pantallaMateriales, cajas: pantallaCajas,
   corte: pantallaCorte, pagos: pantallaPagos, tareas: pantallaTareas, planos: pantallaPlanos, reporte: pantallaReporte, calendario: pantallaCalendario, permisos: () => { est.discInicial = 'permiso'; return pantallaPlanos(); }, tramites: pantallaTramites,
   avance: pantallaAvance,
   generadores: pantallaGeneradores };

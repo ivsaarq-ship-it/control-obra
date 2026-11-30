@@ -22,14 +22,21 @@ svg.i { width:22px; height:22px; stroke:currentColor; fill:none; stroke-width:1.
 #enc { background:linear-gradient(135deg,var(--azul),var(--azul2)); color:#fff; padding:16px 16px 50px; position:relative; isolation:isolate; overflow:hidden; }
 /* Inicio: encabezado limpio (texto oscuro, selector sin caja) y tarjetas debajo de la franja azul */
 #enc.inicio { padding-bottom:18px; } #enc.inicio + main { margin-top:14px; }
-#enc.inicio .emp { font-size:20px; font-weight:900; color:#fff; opacity:1; text-align:center; letter-spacing:.01em; }
-#enc.inicio .emp { -webkit-box-reflect:below -4px linear-gradient(transparent 52%, rgba(255,255,255,.35)); margin-bottom:10px; text-shadow:0 3px 6px rgba(0,0,0,.25); }
-#enc .sel-proy { display:inline-flex; gap:10px; align-items:center; background:#fff; color:#0b1622; border:0; border-radius:12px; padding:9px 14px; font:800 17px system-ui; margin-top:12px; box-shadow:0 2px 8px #0002; cursor:pointer; max-width:100%; }
+#enc.inicio .emp { font-size:18px; font-weight:800; color:#fff; opacity:1; padding-right:52px; }
+
+#enc .sel-proy { display:inline-flex; gap:10px; align-items:center; background:transparent; color:#fff; border:0; padding:4px 0; font:800 21px system-ui; margin-top:10px; cursor:pointer; max-width:100%; }
 #enc .sel-proy .flecha { font-size:20px; line-height:1; margin-top:-6px; }
+#menu-gral { position:absolute; top:calc(8px + env(safe-area-inset-top, 0px)); right:max(10px, env(safe-area-inset-right, 0px)); width:44px; height:44px; border:0; border-radius:10px; background:rgba(255,255,255,.15); color:#fff; display:grid; place-items:center; cursor:pointer; z-index:2; }
+#menu-gral svg { width:26px; height:26px; stroke-width:2.4; }
+.velo { position:fixed; inset:0; background:#0006; z-index:40; }
+.panel-menu { position:fixed; top:0; right:0; bottom:0; width:min(340px, 88vw); background:var(--fondo); z-index:41; overflow-y:auto; padding:calc(14px + env(safe-area-inset-top, 0px)) 14px 90px; display:grid; gap:10px; align-content:start; box-shadow:-8px 0 30px #0004; }
+.menu-lista { display:grid; background:var(--tarjeta); border:1px solid var(--borde); border-radius:12px; overflow:hidden; }
+.menu-lista button { text-align:left; border:0; border-bottom:1px solid var(--borde); background:none; padding:13px 14px; font:600 15px system-ui; color:var(--texto); cursor:pointer; }
+.menu-lista button:last-child { border-bottom:0; }
 .menu-proy { position:fixed; z-index:30; min-width:260px; max-width:calc(100vw - 24px); background:var(--tarjeta); border-radius:14px; box-shadow:0 12px 32px #0005; overflow:hidden; display:grid; }
 .menu-proy[hidden] { display:none; }
 .menu-proy button { display:flex; justify-content:space-between; gap:10px; text-align:left; border:0; border-bottom:1px solid var(--borde); background:none; padding:14px 16px; font:600 16px system-ui; color:var(--texto); cursor:pointer; }
-.menu-proy button.on { color:var(--azul); font-weight:800; } .menu-proy .nuevo { color:var(--nar); font-weight:800; border-bottom:0; }
+.menu-proy button.on { color:var(--azul); font-weight:800; } .menu-proy .nuevo { color:#a75b00; background:#fff6c2; font-weight:800; }
 #enc.inicio .emp.editable { cursor:pointer; } #enc.inicio .emp .lapiz { font-size:14px; -webkit-text-stroke:0; color:#fff; }
 #enc.inicio .emp-edit { width:100%; max-width:420px; text-align:center; font:900 18px system-ui; color:#0b2a4a; padding:6px 8px; border-radius:8px; border:2px solid #fff; }
 #enc.inicio select { margin-bottom:4px; }

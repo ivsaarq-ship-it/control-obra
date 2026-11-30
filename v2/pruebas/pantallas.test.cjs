@@ -138,7 +138,14 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
 
   ok(await p.locator('#titulo select').count() === 0, 'inicio: el proyecto se elige con el menú de la app, no el del teléfono');
   await p.click('.sel-proy'); await p.click('.menu-proy .nuevo');
-  await p.waitForSelector('text=Nuevo proyecto u obra');
+  await p.waitForSelector('text=Guardar proyecto');
+  ok(await p.evaluate(() => document.querySelector('.menu-proy button').textContent.includes('Nuevo proyecto')), 'menú de proyectos: lo primero es "Nuevo proyecto"');
+  await p.fill('input[placeholder^="Ej. Casa"]', 'Casa Juárez'); await p.fill('input[placeholder^="m² de construcción"]', '120');
+  await p.click('button:has-text("Guardar proyecto")'); await p.waitForTimeout(400);
+  ok(await p.evaluate(() => window.__llamadas.some((x) => x[0] === 'insert' && x[1] === 'proyectos' && x[2][0].nombre === 'Casa Juárez' && x[2][0].m2_construccion === 120)), 'nuevo proyecto: guarda nombre y m²');
+  await p.waitForSelector('text=Conceptos de Casa Juárez');
+  ok(await p.isVisible('text=+ Agregar concepto'), 'nuevo proyecto: al crearlo abre su edición con conceptos');
+  await p.click('button:has-text("Abrir")'); await p.waitForSelector('text=Conceptos de Proyecto de prueba');
   ok(await p.isVisible('text=Guardar cambios'), 'proyectos: se ve la lista con m² editables');
   await p.click('nav >> text=Inicio');
   // 4. Compra: no guarda si falta algo; luego manda todo en un solo paso.
@@ -387,9 +394,16 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
   if ([4, 5, 6].includes(dia)) ok(await p.isVisible('text=Para el sábado necesitas $1,125.00 para las rayas'), 'personal: jueves a sábado avisa cuánto sacar para rayas');
 
   // 6i. Nombre de la empresa editable en Inicio.
-  await p.click('nav >> text=Inicio'); await p.waitForSelector('#sub.editable');
-  await p.click('#sub'); await p.fill('#sub input', 'Constructora Pérez'); await p.press('#sub input', 'Enter'); await p.waitForTimeout(300);
-  ok(await p.evaluate(() => window.__llamadas.some((x) => x[0] === 'update' && x[1] === 'empresas' && x[2].nombre === 'Constructora Pérez')) && (await p.textContent('#sub')).includes('Constructora Pérez'), 'inicio: el nombre de la empresa se cambia tocándolo');
+  await p.click('nav >> text=Inicio'); await p.waitForSelector('#app >> text=Calendario de obra');
+  await p.click('#menu-gral'); await p.waitForSelector('.panel-menu');
+  await p.click('.panel-menu summary:has-text("Editar nombres")');
+  await p.fill('.panel-menu input[aria-label="Nombre de la empresa"]', 'Constructora Pérez');
+  await p.fill('.panel-menu input[aria-label="Nombre para Pagos"]', 'Rayas y pagos');
+  await p.click('.panel-menu button:has-text("Guardar nombres")'); await p.waitForTimeout(400);
+  ok(await p.evaluate(() => window.__llamadas.some((x) => x[0] === 'update' && x[1] === 'empresas' && x[2].nombre === 'Constructora Pérez' && x[2].etiquetas.Pagos === 'Rayas y pagos')), 'menú ☰: cambia nombre de empresa y de secciones');
+  ok((await p.textContent('#sub')).includes('Constructora Pérez') && await p.isVisible('.rap:has-text("Rayas y pagos")'), 'inicio: muestra los nombres nuevos');
+  await p.click('#menu-gral'); await p.click('.panel-menu button:has-text("Proyectos")'); await p.waitForSelector('text=+ Nuevo proyecto');
+  ok(true, 'menú ☰: lleva a otras secciones');
 
   // 6g. Reporte en PDF.
   await p.evaluate(() => { window.print = () => { window.__impreso = true; }; });
