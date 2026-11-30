@@ -811,7 +811,7 @@ async function pantallaInicio() {
     personal ? tarjetaPersonal(personal) : null,
     h('div', { class: 'sec' }, 'Módulos'),
     h('div', { class: 'modulos' }, MODULOS.map(([t, items]) => h('details', { class: 'mod' }, h('summary', {}, et(t)),
-      h('div', {}, items.map(([nom, v]) => v ? h('button', { onclick: () => ir(v), style: v === 'utilidad' ? 'font-weight:900' : null }, nom) : h('span', { class: 'pronto' }, nom, ' · pronto')))))),
+      h('div', {}, items.filter(([, v]) => v).map(([nom, v]) => h('button', { onclick: () => ir(v), style: v === 'utilidad' ? 'font-weight:900' : null }, nom)))))),
     h('p', { class: 'mu', style: 'text-align:center;margin:8px 0 0' }, `Versión ${VERSION} · `, h('button', { class: 'btn-discreto', onclick: actualizarApp }, 'Buscar actualización')));
   if (est.vista === __v) tiraUtilidad(await datosUtilidad().catch(() => null));
 }
@@ -1980,7 +1980,7 @@ function campoDireccion(valor, lat, lng) {
     aviso.textContent = '';
     const caja = h('div', { class: 'mapa-caja' }), pie = h('div', { class: 'mu' }, 'Toca el mapa o mueve el pin al lugar de la obra.');
     const velo = h('div', { class: 'velo' });
-    let punto = coords || [19.4326, -99.1332];
+    let punto = coords || [20.6597, -103.3496]; // centro de Guadalajara: vista inicial si la obra no tiene ubicación
     const usar = h('button', { class: 'btn' }, 'Usar este punto'), cancelar = h('button', { class: 'btn o2' }, 'Cancelar');
     const panel = h('div', { class: 'mapa-panel', role: 'dialog', 'aria-label': 'Elegir en el mapa' }, h('b', {}, 'Elige el lugar de la obra'), caja, pie, h('div', { class: 'grid2' }, cancelar, usar));
     document.body.append(velo, panel);

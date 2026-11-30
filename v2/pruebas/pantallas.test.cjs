@@ -126,7 +126,7 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   await p.click('summary:has-text("Comunicación")'); await p.waitForTimeout(700);
   ok(await p.evaluate(() => { const r = [...document.querySelectorAll('.mod')].find((d) => d.open && d.textContent.includes('Comunicación')).getBoundingClientRect(); return r.bottom <= innerHeight - 64 + 1; }),
      'al abrir un módulo la pantalla se recorre para verlo completo');
-  ok(await p.isVisible('text=RFIs y cambios · pronto'), 'módulo se despliega y marca lo pendiente como "pronto"');
+  ok(!(await p.isVisible('text=RFIs y cambios')) && await p.isVisible('.mod button:has-text("Reporte en PDF")'), 'módulo se despliega y oculta lo pendiente (RFIs)');
   // Corte del día y botón atrás.
   await p.evaluate(() => { window.__db.v_compras_resumen.push({ compra_id: 'c3', proyecto_id: window.__db.proyectos[0].id, proveedor_id: 'pv1', fecha: new Date().toLocaleDateString('en-CA'), comprometido: 800, pagado: 500, por_pagar: 300 }); });
   await p.click('nav >> text=Corte');
