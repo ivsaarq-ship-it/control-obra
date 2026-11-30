@@ -37,6 +37,11 @@ svg.i { width:22px; height:22px; stroke:currentColor; fill:none; stroke-width:1.
 .ut-pesos { margin-left:auto; font-size:11.5px; line-height:13px; font-weight:700; white-space:nowrap; }
 .ut-bar { height:3px; border-radius:3px; background:rgba(255,255,255,.3); overflow:hidden; } .ut-bar i { display:block; height:100%; border-radius:3px; }
 #utilidad-tira .ut-mini { padding:5px 9px; align-self:center; }
+.combo { position:relative; } .combo > input { padding-right:38px; }
+.combo-flecha { position:absolute; right:2px; top:2px; bottom:2px; width:36px; border:0; background:none; color:var(--azul); font-size:15px; cursor:pointer; }
+.combo-lista { position:absolute; left:0; right:0; top:calc(100% + 4px); z-index:30; max-height:210px; overflow:auto; background:var(--tarjeta); border:1px solid var(--borde); border-radius:10px; box-shadow:0 8px 24px #0003; }
+.combo-lista button { display:block; width:100%; text-align:left; border:0; border-bottom:1px solid var(--borde); background:none; color:var(--texto); font:inherit; padding:11px 12px; }
+.combo-lista button:last-child { border-bottom:0; }
 .flecha-ut { font-size:20px; line-height:1; padding:0 4px; opacity:.3; }
 .ut-bar i.bien { background:#4ade80; } .ut-bar i.mal { background:#ff6b6b; }
 .chip-ut { font-size:10.5px; line-height:16px; color:#fff; background:rgba(11,22,34,.28); border-radius:8px; padding:0 7px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; flex:0 1 auto; cursor:pointer; }

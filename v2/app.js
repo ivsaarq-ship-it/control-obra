@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v67'; // súbela junto con CACHE en sw.js
+const VERSION = 'v69'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -1736,6 +1736,16 @@ async function pantallaCompra() {
   const f = guardado.get('borrador_compra') || compraNueva();
   if (!f.caja_id && est.cajas[0]) f.caja_id = est.cajas[0].id;
   const proveedores = await q(sb.from('proveedores').select('nombre').eq('empresa_id', est.empresa.id).is('archivado_en', null).order('nombre'));
+  // Sugerencias para escribir menos: lo que ya compraste antes y los materiales guardados.
+  const [mats, prevs] = await Promise.all([
+    q(sb.from('materiales').select('nombre,unidad').eq('empresa_id', est.empresa.id).is('archivado_en', null)).catch(() => []),
+    q(sb.from('compra_lineas').select('descripcion,unidad,precio_unitario').eq('empresa_id', est.empresa.id).is('cancelado_en', null).limit(300)).catch(() => []),
+  ]);
+  const sugeridos = new Map();
+  [...prevs.map((x) => ({ nombre: x.descripcion, unidad: x.unidad, pu: x.precio_unitario })), ...mats.map((x) => ({ nombre: x.nombre, unidad: x.unidad }))]
+    .forEach((x) => { const k = sinAcentos(String(x.nombre || '')).toLowerCase().trim(); if (k && !sugeridos.has(k)) sugeridos.set(k, x); });
+  const listaDescr = [...sugeridos.values()].map((x) => x.nombre).sort((a, b) => String(a).localeCompare(String(b), 'es'));
+  const UNIDADES_SUG = ['bulto', 'pza', 'm', 'm2', 'm3', 'kg', 'ton', 'l', 'galón', 'cubeta', 'rollo', 'tramo', 'viaje', 'caja', 'saco', 'lote', 'servicio', 'jornal'];
   const guardar = () => guardado.set('borrador_compra', f);
   const total = () => Math.round(f.lineas.reduce((s, l) => s + n(l.cantidad) * n(l.precio_unitario), 0) * (f.precios_incluyen_iva ? 1 : 1.16) * 100) / 100;
   const caja = h('div', { style: 'display:grid;gap:12px' }), msg = h('p', { class: 'error' }), voz = h('div');
@@ -1745,6 +1755,24 @@ async function pantallaCompra() {
     h('button', { type: 'button', class: valor === v ? 'on' : '', onclick: () => { alElegir(v); guardar(); dibujar(); } }, t)));
   const campo = (et, obj, k, extra = {}) => h('label', {}, et, h('input', Object.assign({ value: obj[k] ?? '', oninput: (e) => { obj[k] = e.target.value; guardar(); totalEl.replaceChildren(dinero(total())); } }, extra)));
   const totalEl = h('span', { class: 'grande' });
+  // Lista desplegable con flecha (reemplaza a los grupos de botones).
+  const desplegable = (et, valor, lista, alElegir, conVacio) => h('label', {}, et, h('select', { onchange: (e) => { alElegir(e.target.value); guardar(); dibujar(); } },
+    conVacio ? h('option', { value: '' }, '— Elige —') : null, lista.map(([v, t]) => h('option', { value: v, selected: v === valor }, t))));
+  // Campo con lista desplegable: sugiere mientras escribes, se abre con la flecha y deja escribir algo nuevo.
+  const combo = (et, obj, k, lista, { placeholder, alElegir } = {}) => {
+    const ul = h('div', { class: 'combo-lista', hidden: true });
+    const inp = h('input', { value: obj[k] ?? '', placeholder: placeholder || '', autocomplete: 'off',
+      oninput: (e) => { obj[k] = e.target.value; guardar(); totalEl.replaceChildren(dinero(total())); pintarLista(false); }, onfocus: () => pintarLista(false) });
+    const pintarLista = (todas) => {
+      const t = todas ? '' : sinAcentos(inp.value).toLowerCase().trim();
+      const xs = lista().filter((x) => !t || sinAcentos(String(x)).toLowerCase().includes(t)).slice(0, 40);
+      ul.replaceChildren(...xs.map((x) => h('button', { type: 'button', onmousedown: (e) => e.preventDefault(), onclick: () => { inp.value = x; obj[k] = x; guardar(); ul.hidden = true; if (alElegir) alElegir(x); } }, x)));
+      ul.hidden = !xs.length;
+    };
+    const flecha = h('button', { type: 'button', class: 'combo-flecha', 'aria-label': 'Ver opciones', onclick: () => { if (!ul.hidden) ul.hidden = true; else { pintarLista(true); inp.focus({ preventScroll: true }); pintarLista(true); } } }, '▾');
+    return h('label', {}, et, h('div', { class: 'combo' }, inp, flecha, ul));
+  };
+  if (!window.__comboCierra) { window.__comboCierra = true; document.addEventListener('click', (e) => { document.querySelectorAll('.combo-lista').forEach((u) => { if (!u.parentElement.contains(e.target)) u.hidden = true; }); }); }
 
   function dibujar() {
     totalEl.replaceChildren(dinero(total()));
@@ -1753,15 +1781,17 @@ async function pantallaCompra() {
       h('div', { class: 'c' }, fotoTicket.nodo),
       h('div', { class: 'c', style: 'display:grid;gap:10px' },
         h('div', { class: 'grid2' }, campo('Fecha', f, 'fecha', { type: 'date' }),
-          h('label', {}, 'Proveedor', h('input', { list: 'provs', value: f.proveedor_nombre, oninput: (e) => { f.proveedor_nombre = e.target.value; guardar(); } }),
-            h('datalist', { id: 'provs' }, proveedores.map((p) => h('option', { value: p.nombre })))))),
+          combo('Proveedor', f, 'proveedor_nombre', () => proveedores.map((x) => x.nombre), { placeholder: 'Elige o escribe uno nuevo' }))),
       f.lineas.map((l, i) => h('div', { class: 'c', style: 'display:grid;gap:10px' },
         h('div', { class: 'row' }, h('span', { class: 'b' }, `Renglón ${i + 1}`),
           f.lineas.length > 1 ? h('button', { type: 'button', class: 'btn o2 chico', onclick: () => { f.lineas.splice(i, 1); guardar(); dibujar(); } }, 'Quitar') : null),
-        campo('Qué compraste', l, 'descripcion', { placeholder: 'Ej. Cemento gris' }),
+        combo('Qué compraste', l, 'descripcion', () => listaDescr, { placeholder: 'Ej. Cemento gris', alElegir: (x) => {
+          const sug = sugeridos.get(sinAcentos(String(x)).toLowerCase().trim());
+          if (sug) { if (!l.unidad && sug.unidad) l.unidad = sug.unidad; if ((l.precio_unitario === '' || l.precio_unitario == null) && sug.pu != null) l.precio_unitario = sug.pu; guardar(); dibujar(); }
+        } }),
         h('div', { class: 'grid2' }, campo('Cantidad', l, 'cantidad', { type: 'number', step: 'any', inputmode: 'decimal' }),
-          campo('Unidad', l, 'unidad', { placeholder: 'bulto, m3, pza' })),
-        h('div', { class: 'grid2' }, campo('Precio unitario (negativo = descuento)', l, 'precio_unitario', { type: 'number', step: 'any', inputmode: 'decimal' }),
+          combo('Unidad', l, 'unidad', () => UNIDADES_SUG, { placeholder: 'bulto, m3, pza' })),
+        h('div', { class: 'grid2' }, campo('PU', l, 'precio_unitario', { type: 'number', step: 'any', inputmode: 'decimal' }),
           !est.locales.length ? h('span') : h('label', {}, 'Local', h('select', { onchange: (e) => { l.local_id = e.target.value; guardar(); } },
             h('option', { value: '' }, 'General del proyecto'), est.locales.map((x) => h('option', { value: x.id, selected: x.id === l.local_id }, x.nombre))))),
         h('label', {}, 'Concepto (para saber cuánto salió cada cosa)', h('select', { onchange: (e) => { l.concepto_id = e.target.value; guardar(); } },
@@ -1773,11 +1803,11 @@ async function pantallaCompra() {
           'Es material (entra a inventario)'))),
       h('button', { type: 'button', class: 'btn o2', onclick: () => { f.lineas.push({ descripcion: '', cantidad: '', unidad: '', precio_unitario: '', es_material: true, local_id: '' }); guardar(); dibujar(); } }, '+ Otro renglón'),
       h('div', { class: 'c', style: 'display:grid;gap:10px' },
-        h('div', { class: 'mu' }, 'Los precios…'), opciones(f.precios_incluyen_iva, [[true, 'Ya incluyen IVA'], [false, 'Son antes de IVA']], (v) => { f.precios_incluyen_iva = v; }),
+        desplegable('Los precios…', f.precios_incluyen_iva ? 'si' : 'no', [['si', 'Ya incluyen IVA'], ['no', 'Son antes de IVA']], (v) => { f.precios_incluyen_iva = v === 'si'; totalEl.replaceChildren(dinero(total())); }),
         h('div', { class: 'row' }, h('span', { class: 'b' }, 'Total'), totalEl)),
       h('div', { class: 'c', style: 'display:grid;gap:10px' },
-        h('div', { class: 'mu' }, '¿Ya llegó?'), opciones(f.ya_llego, [[true, 'Sí, completo'], [false, 'Todavía no']], (v) => { f.ya_llego = v; }),
-        h('div', { class: 'mu' }, '¿Lo pagaste?'), opciones(f.pago, [['no', 'No'], ['todo', 'Todo'], ['parte', 'Una parte']], (v) => { f.pago = v; }),
+        desplegable('¿Ya llegó?', f.ya_llego === false ? 'no' : 'si', [['si', 'Sí, completo'], ['no', 'Todavía no']], (v) => { f.ya_llego = v === 'si'; }),
+        desplegable('¿Lo pagaste?', f.pago || 'no', [['no', 'No'], ['todo', 'Todo'], ['parte', 'Una parte']], (v) => { f.pago = v; }),
         f.pago === 'parte' ? campo('¿Cuánto pagaste? (negativo = te regresaron)', f, 'pago_monto', { type: 'number', step: 'any', inputmode: 'decimal' }) : null,
         f.pago && f.pago !== 'no' ? h('div', { class: 'grid2' },
           h('label', {}, '¿De qué caja?', h('select', { onchange: (e) => { f.caja_id = e.target.value; guardar(); } },
@@ -1785,7 +1815,7 @@ async function pantallaCompra() {
           h('label', {}, 'Forma', h('select', { onchange: (e) => { f.pago_metodo = e.target.value; guardar(); } },
             [['efectivo', 'Efectivo'], ['transferencia', 'Transferencia'], ['tarjeta', 'Tarjeta'], ['cheque', 'Cheque'], ['otro', 'Otro']]
               .map(([v, t]) => h('option', { value: v, selected: v === f.pago_metodo }, t))))) : null,
-        h('div', { class: 'mu' }, 'Comprobante'), opciones(f.comprobante_tipo, [['', 'Ninguno'], ['ticket', 'Ticket'], ['factura_cfdi', 'Factura'], ['nota', 'Nota']], (v) => { f.comprobante_tipo = v; }),
+        desplegable('Comprobante', f.comprobante_tipo || '', [['', 'Ninguno'], ['ticket', 'Ticket'], ['factura_cfdi', 'Factura'], ['nota', 'Nota']], (v) => { f.comprobante_tipo = v; }),
         f.comprobante_tipo ? campo('Folio', f, 'folio') : null,
         null),
       msg,
@@ -1801,8 +1831,8 @@ async function pantallaCompra() {
       if (!(n(l.cantidad) > 0)) faltas.push(`Renglón ${i + 1}: cantidad`);
       if (l.precio_unitario === '' || isNaN(Number(l.precio_unitario))) faltas.push(`Renglón ${i + 1}: precio`);
     });
-    if (f.ya_llego === null) faltas.push('¿Ya llegó?');
-    if (f.pago === null) faltas.push('¿Lo pagaste?');
+    if (f.ya_llego === null) f.ya_llego = true; // si no lo eliges: llegó completo
+    if (!f.pago) f.pago = 'no';                // si no lo eliges: queda por pagar
     if (f.pago === 'parte' && !n(f.pago_monto)) faltas.push('¿Cuánto pagaste?');
     if (f.pago && f.pago !== 'no' && !f.caja_id) faltas.push('¿De qué caja?');
     if (faltas.length) { msg.textContent = 'Falta: ' + faltas.join(' · '); return; }
