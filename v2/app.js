@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v31'; // súbela junto con CACHE en sw.js
+const VERSION = 'v32'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Campo que se vacía al tocarlo (para escribir de nuevo sin borrar); si se deja vacío, regresa lo que tenía.
 function vaciarAlTocar(inp) {
