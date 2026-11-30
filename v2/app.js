@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v44'; // súbela junto con CACHE en sw.js
+const VERSION = 'v47'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -130,6 +130,27 @@ function interpretarVoz(texto) {
   return { proyecto, fecha, vista, compra, esOrden: !compra && (ordena || !!proyecto || !!vista || !!fecha) };
 }
 async function ejecutarVoz(texto) {
+  const t = sinAcentos(texto), ts = ' ' + sonido(texto) + ' ';
+  // PDF / imprimir el reporte de avance
+  if (/\b(pdf|imprime|imprimeme|imprimir|mandame|manda|enviame)\b/.test(t) && /\b(reporte|avance|pdf)\b/.test(t)) {
+    est.imprimir = true; est.repDesde = null; est.repHasta = null; hablar('Listo, te preparo el reporte de avance al día de hoy en PDF.'); return ir('reporte');
+  }
+  // Proveedores por nombre: "reporte de Ruvalcaba", "súmale 5000 a Ruvalcaba"
+  const provs = await q(sb.from('proveedores').select('id,nombre,giro').eq('empresa_id', est.empresa.id).is('archivado_en', null)).catch(() => []);
+  const prov = provs.find((p) => sinAcentos(p.nombre).split(/\s+/).filter((w) => w.length >= 4 && !GENERICAS.has(w)).some((w) => ts.includes(' ' + sonido(w))));
+  if (prov) {
+    const mm = t.replace(/(\d)[,.](\d{3})/g, '$1$2').match(/(\d+(?:\.\d+)?)\s*(mil)?/);
+    if (/\b(sumale|suma|abona|abonale|pagale|paga|registra|agregale|dale|dale)\b/.test(t) && mm) {
+      const monto = Number(mm[1]) * (mm[2] ? 1000 : 1);
+      if (!window.confirm(`¿Registrar abono de ${fmt(monto)} a ${prov.nombre}?`)) return avisar('No se registró nada.');
+      const ks = await q(sb.from('contratos_proveedor').select('id').eq('proyecto_id', est.proyecto.id).eq('proveedor_id', prov.id).is('archivado_en', null)).catch(() => []);
+      let kid = ks[0] && ks[0].id;
+      if (!kid) { kid = uuid(); await q(sb.from('contratos_proveedor').insert({ id: kid, empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, proveedor_id: prov.id })); }
+      await q(sb.from('pagos').insert({ id: uuid(), empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, monto, metodo: 'efectivo', caja_id: (est.cajas[0] || {}).id || null, contrato_proveedor_id: kid, referencia: 'abono' }));
+      hablar(`Listo, abono de ${monto} pesos a ${prov.nombre}.`);
+    } else hablar(`Listo, ${prov.nombre}.`);
+    est.provAbierto = true; est.abrirProv = prov.id; return ir('inicio');
+  }
   const v = interpretarVoz(texto);
   if (v.compra) { est.dictadoPendiente = texto; return ir('compra'); }   // solo si suena a compra
   if (!v.esOrden) { hablar('No te entendí. Dime, por ejemplo: llévame a pagos, o enséñame las fotos del día 28.'); return avisar(`🎤 No entendí: “${texto}”`); }
@@ -302,71 +323,78 @@ function tarjetaProveedores(provs, contratos = []) {
   };
   const ficha = (pv) => {
     const k = contratoDe(pv), extras = (k && Array.isArray(k.extras)) ? k.extras : [];
-    const pres = num('Presupuesto $', k ? k.presupuesto : ''), antic = num('Anticipo $', k ? k.anticipo : ''), saldoEl = h('b', {});
+    const pres = num('$0', k ? k.presupuesto : ''), antic = num('$0', k ? k.anticipo : ''), saldoEl = h('b', {});
     const otrosPagos = k ? n(k.pagado) - n(k.anticipo) : 0;
     const calc = () => { const sal = n(pres.value) - n(antic.value) - otrosPagos; saldoEl.textContent = fmt(sal); saldoEl.className = sal > 0 ? 'rojo' : 'verde'; };
     pres.oninput = calc; antic.oninput = calc; calc();
-    const clave = h('input', { placeholder: 'Clave (ej. 001)', value: (k && k.clave) || '' });
-    const exCampo = h('input', { placeholder: 'Campo (ej. Plazo)' }), exValor = h('input', { placeholder: 'Valor (ej. 3 semanas)' });
+    const clave = h('input', { placeholder: 'Ej. 001', value: (k && k.clave) || '' });
+    const exCampo = h('input', { placeholder: 'Dato (ej. Plazo de entrega)' }), exValor = h('input', { placeholder: 'Valor (ej. 3 semanas)' });
     const abono = num('Abono $'), caja = h('select', {}, est.cajas.map((c) => h('option', { value: c.id }, c.nombre)));
     const arch = selectorArchivo('.pdf,.xlsx,.xls,.csv,image/*', 'Elegir PDF o Excel');
-    return h('details', { class: 'per' },
+    const guardarTodo = guardar(async () => {
+      const ex = extras.slice(); if (exCampo.value.trim()) ex.push({ campo: exCampo.value.trim(), valor: exValor.value.trim() });
+      const datos = { presupuesto: n(pres.value), clave: clave.value.trim() || null, extras: ex };
+      let kid = k && k.contrato_id;
+      if (kid) await q(sb.from('contratos_proveedor').update(datos).eq('id', kid));
+      else { kid = uuid(); await q(sb.from('contratos_proveedor').insert({ id: kid, empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, proveedor_id: pv.id, ...datos })); }
+      const dif = n(antic.value) - (k ? n(k.anticipo) : 0);
+      if (dif < 0) throw new Error('Para bajar el anticipo, cancela ese pago en Pagos → Proveedores.');
+      if (dif > 0) await q(sb.from('pagos').insert({ id: uuid(), empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, monto: dif, metodo: 'efectivo',
+        caja_id: (est.cajas[0] || {}).id || null, contrato_proveedor_id: kid, referencia: 'anticipo' }));
+    });
+    const subirArchivo = guardar(async () => {
+      const f = arch.archivo(); if (!f) throw new Error('Elige el PDF o Excel de su presupuesto.');
+      const id = uuid(), ruta = `${est.empresa.id}/${est.proyecto.id}/${id}-${f.name.replace(/[^\w.\-]+/g, '_')}`;
+      const { error } = await sb.storage.from('archivos').upload(ruta, f, { contentType: f.type || 'application/octet-stream', upsert: false }); if (error) throw error;
+      await q(sb.from('planos_obra').insert({ id, empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, nombre: 'Presupuesto ' + pv.nombre, disciplina: 'presupuesto', ruta, archivo_nombre: f.name, proveedor_id: pv.id }));
+    });
+    const ficha = h('details', { class: 'per', 'data-prov': pv.id, open: est.abrirProv === pv.id },
       h('summary', {}, h('span', { style: 'flex:1;min-width:0' }, h('b', {}, pv.nombre), h('div', { class: 'mu' }, pv.telefono || 'Sin teléfono')),
         k ? h('span', { class: 'df' }, 'Saldo ', h('b', { class: n(k.saldo) > 0 ? 'rojo' : 'verde' }, fmt(Math.max(0, n(k.saldo))))) : h('span', { class: 'mu' }, 'Sin presupuesto')),
       h('div', { class: 'det' },
-        h('div', { style: 'display:flex;gap:8px' }, pv.telefono ? h('a', { class: 'btn o2 chico', href: 'tel:' + pv.telefono.replace(/[^0-9+]/g, '') }, 'Llamar') : null,
+        h('div', { style: 'display:flex;gap:8px' }, pv.telefono ? h('a', { class: 'btn chico llamar', href: 'tel:' + pv.telefono.replace(/[^0-9+]/g, '') }, 'Llamar') : null,
           h('button', { class: 'btn o2 chico', onclick: () => { est.tabPagos = 'proveedores'; ir('pagos'); setTimeout(() => { est.tabPagos = 'proveedores'; pantallaPagos(); }, 0); } }, 'Cuentas')),
-        h('div', { class: 'grid2' }, h('label', {}, 'Presupuesto', pres), h('label', {}, 'Anticipo', antic)),
-        h('div', { class: 'mov' }, h('span', {}, k && otrosPagos ? `Saldo (ya con abonos de ${fmt(otrosPagos)})` : 'Saldo'), saldoEl),
-        extras.map((x) => h('div', { class: 'mov' }, h('span', {}, x.campo), h('b', {}, x.valor))),
-        h('div', { class: 'grid2' }, exCampo, exValor),
-        h('label', {}, 'Clave de su presupuesto en Generadores', clave),
-        h('button', { class: 'btn', onclick: guardar(async () => {
-          const ex = extras.slice(); if (exCampo.value.trim()) ex.push({ campo: exCampo.value.trim(), valor: exValor.value.trim() });
-          const datos = { presupuesto: n(pres.value), clave: clave.value.trim() || null, extras: ex };
-          let kid = k && k.contrato_id;
-          if (kid) await q(sb.from('contratos_proveedor').update(datos).eq('id', kid));
-          else { kid = uuid(); await q(sb.from('contratos_proveedor').insert({ id: kid, empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, proveedor_id: pv.id, ...datos })); }
-          const dif = n(antic.value) - (k ? n(k.anticipo) : 0);
-          if (dif < 0) throw new Error('Para bajar el anticipo, cancela ese pago en Pagos → Proveedores.');
-          if (dif > 0) await q(sb.from('pagos').insert({ id: uuid(), empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, monto: dif, metodo: 'efectivo',
-            caja_id: (est.cajas[0] || {}).id || null, contrato_proveedor_id: kid, referencia: 'anticipo' }));
-        }) }, 'Guardar'),
-        h('div', { class: 'b' }, 'Abonos'), h('div', { class: 'grid2' }, abono, caja),
+        h('div', { class: 'tres' }, h('label', {}, 'Presupuesto', pres), h('label', {}, 'Anticipo', antic), h('div', { class: 'saldo-caja' }, h('span', {}, 'Saldo'), saldoEl)),
+        k && otrosPagos ? h('div', { class: 'mu' }, `El saldo ya descuenta ${fmt(otrosPagos)} de abonos.`) : null,
+        h('button', { class: 'btn', onclick: guardarTodo }, 'Guardar'),
+        h('div', { class: 'tres' }, h('label', { style: 'grid-column:span 2' }, 'Abono', abono), h('label', {}, 'Caja', caja)),
         h('button', { class: 'btn o2', onclick: guardar(async () => {
           if (!(n(abono.value) > 0)) throw new Error('Escribe el abono.');
           const kid = await asegurarContrato(pv);
           await q(sb.from('pagos').insert({ id: uuid(), empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, monto: n(abono.value), metodo: 'efectivo',
             caja_id: caja.value || null, contrato_proveedor_id: kid, referencia: 'abono' }));
         }) }, 'Registrar abono'),
-        h('div', { class: 'b' }, `Presupuesto total${k && k.clave ? ' ' + k.clave : ''}`),
-        k && k.clave ? h('button', { class: 'btn o2', onclick: () => { est.filtroClave = k.clave; est.filtroProv = pv.nombre; ir('generadores'); } }, `Ver desglose ${k.clave} en Generadores →`) : h('p', { class: 'mu', style: 'margin:0' }, 'Pon la clave y guarda para ligar su desglose.'),
+        h('div', { class: 'b' }, 'Su presupuesto detallado'),
+        h('div', { class: 'tres' }, h('label', {}, 'Clave', clave),
+          k && k.clave ? h('button', { class: 'btn o2 chico', style: 'grid-column:span 2;align-self:end', onclick: () => { est.filtroClave = k.clave; est.filtroProv = pv.nombre; ir('generadores'); } }, `Ver partidas ${k.clave} →`)
+            : h('div', { class: 'mu', style: 'grid-column:span 2;align-self:end' }, 'Pon la clave (ej. 001) y guarda para ligar sus partidas.')),
         arch.nodo,
-        h('div', { class: 'grid2' },
-          h('button', { class: 'btn o2 chico', onclick: guardar(async () => {
-            const f = arch.archivo(); if (!f) throw new Error('Elige el PDF o Excel de su presupuesto.');
-            const id = uuid(), ruta = `${est.empresa.id}/${est.proyecto.id}/${id}-${f.name.replace(/[^\w.\-]+/g, '_')}`;
-            const { error } = await sb.storage.from('archivos').upload(ruta, f, { contentType: f.type || 'application/octet-stream', upsert: false }); if (error) throw error;
-            await q(sb.from('planos_obra').insert({ id, empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, nombre: 'Presupuesto ' + pv.nombre, disciplina: 'presupuesto', ruta, archivo_nombre: f.name }));
-          }) }, 'Subir su presupuesto'),
-          h('button', { class: 'btn o2 chico', onclick: verArchivoProv(pv) }, 'Ver archivo'))));
+        h('div', { class: 'tres' },
+          h('button', { class: 'btn o2 chico', onclick: subirArchivo }, 'Subir'),
+          h('button', { class: 'btn o2 chico', onclick: verArchivoProv(pv) }, 'Ver archivo'),
+          h('button', { class: 'btn o2 chico', onclick: async () => { const f = arch.archivo(); if (!f) return avisar('Elige primero el PDF o Excel.'); leerPresupuestoProveedor(f, pv, k, clave.value.trim()); } }, 'Leer y llenar')),
+        h('details', { class: 'per' }, h('summary', {}, h('span', {}, h('b', {}, '+ Otros datos'), h('div', { class: 'mu' }, 'Plazo, garantía, condiciones…'))),
+          h('div', { class: 'det' }, extras.map((x) => h('div', { class: 'mov' }, h('span', {}, x.campo), h('b', {}, x.valor))), h('div', { class: 'grid2' }, exCampo, exValor),
+            h('button', { class: 'btn o2 chico', onclick: guardarTodo }, 'Guardar dato')))));
+    if (est.abrirProv === pv.id) setTimeout(() => { ficha.scrollIntoView({ block: 'start' }); est.abrirProv = null; }, 80);
+    return ficha;
   };
   const grupo = (g) => {
     const ps = provs.filter((p) => (p.giro || 'otro') === g);
     const nom = h('input', { placeholder: 'Nombre del proveedor' }), tel = h('input', { type: 'tel', placeholder: 'Teléfono (opcional)' });
     const pres = num('Presupuesto $ (opcional)'), clave = h('input', { placeholder: 'Clave en Generadores (opcional)' });
-    return h('details', { class: 'per' }, h('summary', {}, h('b', {}, GIROS[g]), h('span', { class: 'mu', style: 'margin-left:auto' }, String(ps.length))),
-      h('div', { class: 'det' }, ps.map(ficha),
-        h('div', { class: 'b' }, `Nuevo proveedor de ${GIROS[g]}`), h('div', { class: 'grid2' }, nom, tel), h('div', { class: 'grid2' }, pres, clave),
+    return h('details', { class: 'per', open: !!est.abrirProv && ps.some((x) => x.id === est.abrirProv) }, h('summary', {}, h('b', {}, GIROS[g]), h('span', { class: 'mu', style: 'margin-left:auto' }, String(ps.length))),
+      h('div', { class: 'det' }, ps.length ? h('div', { class: 'lista-prov' }, ps.map((x, i) => [i ? h('hr', { class: 'div-prov' }) : null, ficha(x)])) : null,
+        h('div', { class: 'nuevo-bloque' }, h('div', { class: 'b' }, `+ Nuevo proveedor de ${GIROS[g]}`), h('div', { class: 'grid2' }, nom, tel), h('div', { class: 'grid2' }, pres, clave),
         h('button', { class: 'btn o2', onclick: guardar(async () => {
           if (!nom.value.trim()) throw new Error('Escribe el nombre.');
           const id = uuid();
           await q(sb.from('proveedores').insert({ id, empresa_id: est.empresa.id, nombre: nom.value.trim(), telefono: tel.value.trim() || null, giro: g }));
           if (n(pres.value) > 0 || clave.value.trim()) await q(sb.from('contratos_proveedor').insert({ id: uuid(), empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, proveedor_id: id, presupuesto: n(pres.value), clave: clave.value.trim() || null }));
-        }) }, `+ Agregar en ${GIROS[g]}`)));
+        }) }, `Agregar en ${GIROS[g]}`))));
   };
   const saldo = contratos.reduce((a, k) => a + Math.max(0, n(k.saldo)), 0);
-  const caja = h('details', { class: 'per proveedores', open: est.provAbierto || false },
+  const caja = h('details', { class: 'per proveedores', open: est.provAbierto || !!est.abrirProv || false },
     h('summary', {}, h('span', { style: 'flex:1' }, h('b', {}, et('Proveedores')),
       h('div', { class: 'mu' }, `${provs.length} registrado(s) · ordenados por oficio`)), saldo > 0 ? h('b', { class: 'rojo' }, fmt(saldo)) : null),
     h('div', { class: 'det' }, h('div', { class: 'giros' }, Object.keys(GIROS).map(grupo)), msg));
@@ -538,6 +566,104 @@ async function pantallaUtilidad() {
         h('td', { class: 'n' }, oc(f.venta ? fmt(f.utilidad) : '—')), h('td', { class: 'n' }, oc(f.pct == null ? '—' : Math.round(f.pct) + '%'))))))),
     h('p', { class: 'mu' }, 'Gastado = compras + mano de obra pagada + pagos a proveedores. El precio de venta se captura en Proyectos.'));
 }
+
+// ───────── Leer el presupuesto de un proveedor (Excel o PDF) y proponerlo para aprobar ─────────
+const cargarScript = (src) => new Promise((ok, mal) => { const sc = document.createElement('script'); sc.src = src; sc.onload = ok; sc.onerror = () => mal(new Error('No se pudo cargar el lector. Revisa tu señal.')); document.head.append(sc); });
+const aNumero = (v) => { if (typeof v === 'number') return v; const t = String(v == null ? '' : v).replace(/[$\s,]/g, ''); return /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : null; };
+// Filas de una hoja (arreglos de celdas) → partidas, total y anticipo.
+function analizarFilas(filas) {
+  const txt = (c) => sinAcentos(String(c == null ? '' : c)).trim();
+  let cab = -1, col = {};
+  for (let r = 0; r < Math.min(filas.length, 40) && cab < 0; r++) {
+    const fila = (filas[r] || []).map(txt), idx = (re) => fila.findIndex((c) => re.test(c));
+    const d = idx(/concepto|descrip|partida/), imp = fila.map((c, i) => (/importe|total|monto|subtotal/.test(c) ? i : -1)).filter((i) => i >= 0).pop();
+    if (d >= 0 && (imp != null || idx(/precio|p\.?\s*u|unitario/) >= 0)) {
+      cab = r; col = { d, u: idx(/^unid|^u\.?$|unidad/), c: idx(/cant/), pu: idx(/precio|p\.?\s*u|unitario/), imp: imp == null ? -1 : imp };
+    }
+  }
+  const partidas = []; let total = null, anticipo = null;
+  filas.forEach((f, r) => {
+    const t = (f || []).map(txt).join(' '), nums = (f || []).map(aNumero).filter((x) => x != null);
+    if (/anticipo/.test(t) && nums.length) anticipo = nums[nums.length - 1];
+    if (/\btotal\b/.test(t) && !/subtotal/.test(t) && nums.length) total = nums[nums.length - 1];
+    if (cab < 0 || r <= cab) return;
+    const desc = String((f || [])[col.d] == null ? '' : f[col.d]).trim();
+    if (!desc || /^(sub)?total|^iva|anticipo/i.test(sinAcentos(desc))) return;
+    const cant = col.c >= 0 ? aNumero(f[col.c]) : null, pu = col.pu >= 0 ? aNumero(f[col.pu]) : null, imp = col.imp >= 0 ? aNumero(f[col.imp]) : null;
+    const importe = imp != null ? imp : (cant != null && pu != null ? cant * pu : null);
+    if (importe == null || importe === 0) return;
+    partidas.push({ descripcion: desc, unidad: col.u >= 0 && f[col.u] != null ? String(f[col.u]).trim() || null : null,
+      cantidad: cant != null && cant > 0 ? cant : 1, precio_unitario: pu != null && cant != null && cant > 0 ? pu : importe, importe });
+  });
+  const suma = partidas.reduce((a, x) => a + x.importe, 0);
+  return { partidas, total: total != null ? total : (suma || null), anticipo };
+}
+// Texto de un PDF → total y anticipo (las partidas de PDF varían mucho; se revisan a mano).
+function analizarTexto(texto) {
+  const lineas = texto.split(/\n/), monto = (l) => { const m = l.match(/\$?\s*\d{1,3}(?:,\d{3})*(?:\.\d+)?|\$?\s*\d+(?:\.\d+)?/g); return m ? aNumero(m[m.length - 1]) : null; };
+  let total = null, anticipo = null;
+  lineas.forEach((l) => { const t = sinAcentos(l); if (/\btotal\b/.test(t) && !/subtotal/.test(t) && monto(l) != null) total = monto(l); if (/anticipo/.test(t) && monto(l) != null) anticipo = monto(l); });
+  return { partidas: [], total, anticipo };
+}
+async function leerArchivoPresupuesto(f) {
+  const nombre = f.name.toLowerCase(), buf = await f.arrayBuffer();
+  if (/\.(xlsx|xls|csv)$/.test(nombre)) {
+    if (!window.XLSX) await cargarScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
+    const lib = window.XLSX.read(buf, { type: 'array' }), hoja = lib.Sheets[lib.SheetNames[0]];
+    return analizarFilas(window.XLSX.utils.sheet_to_json(hoja, { header: 1, raw: true }));
+  }
+  if (/\.pdf$/.test(nombre)) {
+    if (!window.pdfjsLib) await cargarScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    const doc = await window.pdfjsLib.getDocument({ data: buf }).promise; let texto = '';
+    for (let i = 1; i <= doc.numPages; i++) {
+      const c = await (await doc.getPage(i)).getTextContent(); let y = null;
+      c.items.forEach((it) => { const yy = Math.round(it.transform[5]); texto += (y !== null && yy !== y ? '\n' : ' ') + it.str; y = yy; }); texto += '\n';
+    }
+    return analizarTexto(texto);
+  }
+  throw new Error('Para leerlo, sube un Excel (.xlsx, .xls, .csv) o un PDF.');
+}
+async function leerPresupuestoProveedor(f, pv, k, clave) {
+  avisar('Leyendo el archivo…');
+  let r; try { r = await leerArchivoPresupuesto(f); } catch (e) { return avisar(mensaje(e)); }
+  const pres = h('input', { type: 'number', step: 'any', value: r.total != null ? r.total : (k ? k.presupuesto : '') });
+  const ant = h('input', { type: 'number', step: 'any', value: r.anticipo != null ? r.anticipo : (k ? k.anticipo : '') });
+  const cl = h('input', { value: clave || (k && k.clave) || '', placeholder: 'Clave para sus partidas (ej. 001)' });
+  const crear = h('input', { type: 'checkbox', checked: r.partidas.length > 0 });
+  const velo = h('div', { class: 'velo' }), msg = h('p', { class: 'error' });
+  const cerrar = () => { panel.remove(); velo.remove(); };
+  const panel = h('div', { class: 'mapa-panel', role: 'dialog', 'aria-label': 'Revisar presupuesto leído', style: 'grid-template-rows:auto;align-content:start;overflow:auto' },
+    h('b', {}, `Esto leí del presupuesto de ${pv.nombre}. Revisa antes de aprobar:`),
+    h('div', { class: 'grid2' }, h('label', {}, 'Presupuesto total', pres), h('label', {}, 'Anticipo', ant)),
+    r.partidas.length ? [h('div', { class: 'mu' }, `${r.partidas.length} partida(s) encontradas:`),
+      h('div', { style: 'max-height:200px;overflow:auto;border:1px solid var(--borde);border-radius:8px' }, r.partidas.slice(0, 50).map((x) => h('div', { class: 'mov', style: 'padding:6px 8px' }, h('span', {}, x.descripcion, h('div', { class: 'mu' }, `${cant(x.cantidad)} ${x.unidad || ''} × ${fmt(x.precio_unitario)}`)), dinero(x.importe)))),
+      h('label', { style: 'display:flex;gap:8px;align-items:center' }, crear, 'Crear estas partidas en Generadores'), cl]
+      : h('p', { class: 'mu' }, 'No encontré partidas (en PDF solo leo totales). Puedes capturarlas en Generadores.'),
+    msg,
+    h('div', { class: 'grid2' }, h('button', { class: 'btn o2', onclick: cerrar }, 'Cancelar'), h('button', { class: 'btn', onclick: async (ev) => {
+      ev.target.disabled = true; msg.textContent = '';
+      try {
+        const clave2 = cl.value.trim() || null;
+        let kid = k && k.contrato_id;
+        if (kid) await q(sb.from('contratos_proveedor').update({ presupuesto: n(pres.value), clave: clave2 || (k && k.clave) || null }).eq('id', kid));
+        else { kid = uuid(); await q(sb.from('contratos_proveedor').insert({ id: kid, empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, proveedor_id: pv.id, presupuesto: n(pres.value), clave: clave2 })); }
+        const dif = n(ant.value) - (k ? n(k.anticipo) : 0);
+        if (dif > 0) await q(sb.from('pagos').insert({ id: uuid(), empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, monto: dif, metodo: 'efectivo', caja_id: (est.cajas[0] || {}).id || null, contrato_proveedor_id: kid, referencia: 'anticipo' }));
+        if (crear.checked && r.partidas.length) {
+          if (!clave2) throw new Error('Pon una clave para sus partidas (ej. 001).');
+          const ps = await q(sb.from('presupuestos').select('id,version,estado').eq('proyecto_id', est.proyecto.id).is('archivado_en', null).order('version', { ascending: false }));
+          let presId = (ps.find((x) => x.estado === 'borrador') || {}).id;
+          if (!presId) { presId = uuid(); await q(sb.from('presupuestos').insert({ id: presId, empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, version: n(ps[0] && ps[0].version) + 1, nombre: 'Presupuesto' })); }
+          await q(sb.from('partidas').insert(r.partidas.map((x, i) => ({ id: uuid(), empresa_id: est.empresa.id, presupuesto_id: presId, clave: `${clave2}.${i + 1}`,
+            descripcion: x.descripcion, unidad: x.unidad, cantidad: x.cantidad, precio_unitario: Math.max(0, x.precio_unitario), orden: 1000 + i }))));
+        }
+        cerrar(); avisar('Presupuesto de ' + pv.nombre + ' guardado'); est.abrirProv = pv.id; ir('inicio');
+      } catch (e) { msg.textContent = mensaje(e); ev.target.disabled = false; }
+    } }, 'Aprobar y llenar')));
+  document.body.append(velo, panel);
+}
+window.__pruebas = { analizarFilas, analizarTexto, interpretarVoz: (t) => interpretarVoz(t) };
 
 // ───────── Inicio ─────────
 async function pantallaInicio() {
@@ -1150,12 +1276,33 @@ const DISCIPLINAS = { arquitectonico: 'Arquitectónico', estructural: 'Estructur
 async function pantallaPlanos() {
   const __v = est.vista; // si cambias de pantalla mientras carga, esta ya no se pinta
   const pid = est.proyecto.id;
-  const todos = (await q(sb.from('planos_obra').select('id,nombre,disciplina,version,ruta,archivo_nombre,notas,fecha,cancelado_en').eq('proyecto_id', pid).order('version', { ascending: false })))
-    .filter((x) => !x.cancelado_en);
+  const [todosR, provsP, trabsP] = await Promise.all([
+    q(sb.from('planos_obra').select('*').eq('proyecto_id', pid).order('version', { ascending: false })),
+    q(sb.from('proveedores').select('id,nombre,giro').eq('empresa_id', est.empresa.id).is('archivado_en', null)).catch(() => []),
+    q(sb.from('trabajadores').select('id,nombre,oficio').eq('empresa_id', est.empresa.id).is('archivado_en', null)).catch(() => []),
+  ]);
+  const todosVivos = todosR.filter((x) => !x.cancelado_en), todos = todosVivos.filter((x) => !x.proveedor_id && !x.trabajador_id);
   const msg = h('p', { class: 'error' });
   const hacer = (fn) => async (ev) => {
     msg.textContent = ''; ev.target.disabled = true;
     try { await fn(); avisar('Guardado'); pantallaPlanos(); } catch (e) { msg.textContent = mensaje(e); ev.target.disabled = false; }
+  };
+  // Carpeta de cada proveedor y persona: se crea sola al darlos de alta.
+  const carpeta = (quien, campo, etiqueta) => {
+    const docs = todosVivos.filter((x) => x[campo] === quien.id), foto = selectorFoto('Foto'), arch = selectorArchivo('.pdf,.xlsx,.xls,.csv,.doc,.docx,.dwg,image/*', 'Elegir archivo');
+    return h('details', { class: 'per' }, h('summary', {}, h('span', { style: 'flex:1' }, h('b', {}, quien.nombre), h('div', { class: 'mu' }, etiqueta)), h('span', { class: 'mu' }, `${docs.length} archivo(s)`)),
+      h('div', { class: 'det' },
+        docs.length ? docs.map((d) => h('div', { class: 'mov' }, h('span', {}, d.archivo_nombre || d.nombre, h('div', { class: 'mu' }, fechaCorta(d.fecha))),
+          h('button', { class: 'btn o2 chico', onclick: async () => { const { data } = await sb.storage.from('archivos').createSignedUrl(d.ruta, 600); if (data) window.open(data.signedUrl, '_blank', 'noopener'); } }, 'Ver')))
+          : h('p', { class: 'mu', style: 'margin:0' }, 'Sin archivos todavía.'),
+        foto.nodo, arch.nodo,
+        h('button', { class: 'btn o2', onclick: hacer(async () => {
+          const f = foto.archivo() || arch.archivo(); if (!f) throw new Error('Toma una foto o elige un archivo.');
+          const id = uuid(), ruta = `${est.empresa.id}/${pid}/${id}-${(f.name || 'foto.jpg').replace(/[^\w.\-]+/g, '_')}`;
+          const cuerpo = f.type && f.type.startsWith('image/') ? await reducirImagen(f) : f;
+          const { error } = await sb.storage.from('archivos').upload(ruta, cuerpo, { contentType: f.type || 'application/octet-stream', upsert: false }); if (error) throw error;
+          await q(sb.from('planos_obra').insert({ id, empresa_id: est.empresa.id, proyecto_id: pid, nombre: 'Documentos ' + quien.nombre, disciplina: 'otro', ruta, archivo_nombre: f.name || 'foto.jpg', [campo]: quien.id }));
+        }) }, 'Subir a su carpeta')));
   };
   const clave = (x) => x.nombre.trim().toLowerCase();
   const vigentes = Object.values(todos.reduce((m, x) => { if (!m[clave(x)]) m[clave(x)] = x; return m; }, {}));
@@ -1194,7 +1341,9 @@ async function pantallaPlanos() {
           archivo_nombre: f.name, notas: notas.value.trim() || null }));
       }) }, 'Subir'), msg),
     vigentes.length ? Object.keys(DISCIPLINAS).map((d) => { const xs = vigentes.filter((x) => x.disciplina === d); return xs.length ? [h('div', { class: 'sec' }, DISCIPLINAS[d]), xs.map(tarjeta)] : null; })
-      : h('div', { class: 'c mu' }, 'Todavía no hay planos ni documentos.'));
+      : h('div', { class: 'c mu' }, 'Todavía no hay planos ni documentos.'),
+    provsP.length ? [h('div', { class: 'sec' }, 'Carpetas de proveedores'), provsP.map((x) => carpeta(x, 'proveedor_id', GIROS[x.giro || 'otro'] || 'Proveedor'))] : null,
+    trabsP.length ? [h('div', { class: 'sec' }, 'Carpetas del personal'), trabsP.map((x) => carpeta(x, 'trabajador_id', x.oficio || 'Personal'))] : null);
 }
 
 // ───────── Reporte de obra (se guarda como PDF desde el celular) ─────────
@@ -1259,6 +1408,7 @@ async function pantallaReporte() {
           : h('p', { class: 'mu' }, 'Sin pendientes.')),
       fotos.length ? h('div', { class: 'c' }, h('h3', {}, 'Fotos de avance'), h('div', { class: 'fotos' }, fotos.map((x) => h('figure', {},
         x.url ? h('img', { src: x.url, alt: x.nota || 'Foto de avance' }) : null, h('figcaption', {}, fechaCorta(x.fecha) + (x.nota ? ' · ' + x.nota : '')))))) : null));
+  if (est.imprimir && est.vista === __v) { est.imprimir = false; setTimeout(() => window.print(), 700); }
 }
 
 // ───────── Calendario de obra: qué pasó cada día (avances, fotos, compras, pagos, archivos, tareas) ─────────

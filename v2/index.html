@@ -148,6 +148,16 @@ table.raya th.c, table.raya td.c { text-align:center; padding:4px 2px; } table.r
 .din-barra i { position:absolute; left:0; top:0; bottom:0; background:#0002; border-radius:5px; } .din-barra span { position:relative; padding:0 6px; white-space:nowrap; font-weight:600; color:#1d2733; }
 .et-obra_negra { background:#f6d743; } .et-obra_gris { background:#8fd0f5; } .et-obra_blanca { background:#a8e6bf; } .et-terminado { background:#cfd4dc; } .et-otros, .et-sin_etapa { background:#f6a86b; }
 .leyenda i.et-obra_negra, .leyenda i.et-obra_gris, .leyenda i.et-obra_blanca, .leyenda i.et-terminado, .leyenda i.et-otros { border-radius:3px; }
+.tres { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; align-items:end; } .tres label { font-size:12px; } .tres input, .tres select { padding:9px 8px; min-width:0; }
+.saldo-caja { display:grid; gap:4px; font-size:12px; color:var(--mu); } .saldo-caja b { font-size:16px; padding:9px 0; }
+.btn.llamar { background:#fff3b0; color:#5a4300; border:1px solid #f1d46b; font-weight:800; }
+.proveedores[open] > .det { background:#e8f2fd; }
+.proveedores .giros .per { background:#fff; }
+.lista-prov { display:grid; gap:0; padding-bottom:12px; border-bottom:2px solid #9cc3ec; }
+.div-prov { border:0; border-top:2px solid #9cc3ec; margin:10px 0; }
+@media (prefers-color-scheme: dark) { .proveedores[open] > .det { background:#13263b; } .proveedores .giros .per { background:var(--tarjeta); } }
+.nuevo-bloque { display:grid; gap:8px; background:#fff8db; border:1px dashed #e8b84a; border-radius:12px; padding:12px; margin-top:6px; }
+@media (prefers-color-scheme: dark) { .nuevo-bloque { background:#3a3000; border-color:#8a6d1d; } }
 .pestanas { display:flex; gap:6px; overflow-x:auto; }
 .pestanas button { flex:none; border:1px solid var(--borde); background:var(--tarjeta); color:var(--texto); border-radius:999px; padding:8px 14px; font:inherit; font-size:13px; }
 .pestanas button.on { background:var(--azul); border-color:var(--azul); color:#fff; font-weight:700; }
@@ -156,7 +166,7 @@ table.raya th.c, table.raya td.c { text-align:center; padding:4px 2px; } table.r
 .per { background:var(--tarjeta); border:1px solid var(--borde); border-radius:12px; box-shadow:0 1px 4px #0001; overflow:hidden; }
 .per summary { list-style:none; cursor:pointer; padding:12px 14px; display:flex; justify-content:space-between; align-items:center; gap:10px; }
 .per summary::-webkit-details-marker { display:none; }
-.per summary::after { content:'▾'; color:var(--azul); margin-left:4px; } .per[open] summary::after { content:'▴'; }
+.per > summary::after { content:'▾'; color:var(--azul); margin-left:4px; } .per[open] > summary::after { content:'▴'; }
 .per .of { color:var(--nar); font-size:12px; font-weight:700; } .per .df { margin-left:auto; text-align:right; font-size:13px; color:var(--mu); white-space:nowrap; }
 .per .det { display:grid; gap:10px; padding:4px 14px 14px; border-top:1px solid var(--borde); }
 .signo { font-size:24px; line-height:34px; }

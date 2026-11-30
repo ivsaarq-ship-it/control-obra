@@ -369,7 +369,7 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
   ok(await p.isVisible('summary:has-text("Herrería")') && !(await p.isVisible('text=Costo por m² de construcción')), 'inicio: proveedores por oficio en lugar del costo por m²');
   await p.click('.giros summary:has-text("Herrería")'); await p.fill('.giros .per[open] input[placeholder="Nombre del proveedor"]', 'Herrería López');
   await p.fill('.giros .per[open] input[placeholder^="Presupuesto $"]', '20000'); await p.fill('.giros .per[open] input[placeholder^="Clave en Generadores"]', '001');
-  await p.click('.giros .per[open] button:has-text("+ Agregar en Herrería")');
+  await p.click('.giros .per[open] button:has-text("Agregar en Herrería")');
   await p.waitForTimeout(300);
   ok(await p.evaluate(() => window.__llamadas.some((x) => x[0] === 'insert' && x[1] === 'proveedores' && x[2][0].giro === 'herreria' && x[2][0].nombre === 'Herrería López')), 'inicio: agregar proveedor queda en su oficio');
   ok(await p.evaluate(() => window.__llamadas.some((x) => x[0] === 'insert' && x[1] === 'contratos_proveedor' && x[2][0].presupuesto === 20000 && x[2][0].clave === '001')), 'proveedor: presupuesto $20,000 ligado a la clave 001 de Generadores');
@@ -378,16 +378,17 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
   await p.click('nav >> text=Corte'); await p.click('nav >> text=Inicio'); await p.waitForSelector('.proveedores');
   if (!(await p.evaluate(() => document.querySelector('.proveedores').open))) await p.click('.proveedores > summary');
   await p.click('.giros summary:has-text("Herrería")'); await p.click('summary:has-text("Herrería Ruiz")');
-  ok(await p.isVisible('text=3 semanas') && await p.isVisible('.per[open] b.rojo:has-text("$10,000.00")'), 'proveedor: presupuesto, anticipo, saldo y campos extra');
+  ok(await p.locator('.saldo-caja b.rojo:has-text("$10,000.00")').first().isVisible() && await p.locator('text=3 semanas').count() === 1, 'proveedor: presupuesto, anticipo, saldo y campos extra');
+  await cap(p, 'proveedores');
   const fichaR = p.locator('details[open]:has(> summary:has-text("Herrería Ruiz"))');
-  await fichaR.locator('input[placeholder="Anticipo $"]').fill('12000'); await p.waitForTimeout(100);
-  ok(await fichaR.locator('.mov b.rojo:has-text("$6,000.00")').isVisible(), 'proveedor: saldo automático al escribir el anticipo (20,000 − 12,000 − 2,000)');
+  await fichaR.locator('.tres input').nth(1).fill('12000'); await p.waitForTimeout(100);
+  ok(await fichaR.locator('.saldo-caja b.rojo:has-text("$6,000.00")').isVisible(), 'proveedor: saldo automático al escribir el anticipo (20,000 − 12,000 − 2,000)');
   await fichaR.locator('button:has-text("Guardar")').first().click(); await p.waitForTimeout(400);
   ok(await p.evaluate(() => window.__llamadas.some((x) => x[0] === 'insert' && x[1] === 'pagos' && x[2][0].referencia === 'anticipo' && x[2][0].monto === 4000 && x[2][0].contrato_proveedor_id === 'kh')), 'proveedor: subir el anticipo de 8,000 a 12,000 registra 4,000 más');
   if (!(await p.evaluate(() => document.querySelector('.proveedores').open))) await p.click('.proveedores > summary');
   if (!(await p.evaluate(() => [...document.querySelectorAll('.giros > .per')].some((d) => d.open && d.textContent.includes('Herrería Ruiz'))))) await p.click('.giros summary:has-text("Herrería")');
-  if (!(await p.isVisible('button:has-text("Ver desglose 001")'))) await p.click('summary:has-text("Herrería Ruiz")');
-  await p.click('button:has-text("Ver desglose 001")'); await p.waitForSelector('text=Solo partidas del presupuesto 001');
+  if (!(await p.isVisible('button:has-text("Ver partidas 001")'))) await p.click('summary:has-text("Herrería Ruiz")');
+  await p.click('button:has-text("Ver partidas 001")'); await p.waitForSelector('text=Solo partidas del presupuesto 001');
   ok(await p.isVisible('button:has-text("Ver archivo del presupuesto de Herrería Ruiz")'), 'proveedor: el desglose en Generadores tiene su archivo');
   ok(true, 'proveedor: abre Generadores filtrado por su clave');
   await p.click('button:has-text("Ver todas")'); await p.click('nav >> text=Inicio'); await p.waitForSelector('.proveedores');
@@ -476,6 +477,19 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
   await p.waitForSelector('#app >> text=Calendario de obra'); await p.click('nav .mic'); await p.waitForTimeout(400);
   ok(await p.isVisible('#app >> text=Calendario de obra') && !(await p.isVisible('text=Compra / ticket')), 'voz: si no entiende, se queda donde estás (no abre compras)');
   await p.close();
+  // 9. Lectura de presupuesto (Excel → partidas, total, anticipo) y PDF (totales).
+  p = await pagina({ user: { id: 'u1' } });
+  await p.waitForSelector('#app >> text=Calendario de obra');
+  const lec = await p.evaluate(() => window.__pruebas.analizarFilas([
+    ['CONCRETOS RUVALCABA', null, null, null, null], ['Clave', 'Descripción', 'Unidad', 'Cantidad', 'P.U.', 'Importe'],
+    ['1', 'Concreto f\'c 250 premezclado', 'm3', 20, 2500, 50000], ['2', 'Bombeo', 'servicio', 2, 25000, 50000],
+    [null, 'Subtotal', null, null, null, 100000], [null, 'Total', null, null, null, '$100,000.00'], [null, 'Anticipo 30%', null, null, null, 30000]]));
+  ok(lec.partidas.length === 2 && lec.total === 100000 && lec.anticipo === 30000 && lec.partidas[0].precio_unitario === 2500, 'leer Excel: 2 partidas, total $100,000 y anticipo $30,000');
+  const lpdf = await p.evaluate(() => window.__pruebas.analizarTexto('Presupuesto\nConcreto 20 m3 ... 50,000.00\nTOTAL $100,000.00\nAnticipo $30,000.00'));
+  ok(lpdf.total === 100000 && lpdf.anticipo === 30000, 'leer PDF: total y anticipo');
+  ok(await p.evaluate(() => { const v = window.__pruebas.interpretarVoz('cámbiate a prueba'); return v.esOrden; }), 'voz: entiende "cámbiate a…" como orden');
+  await p.close();
+
   // 8. Asistente de voz: órdenes, no solo compras.
   p = await pagina({ user: { id: 'u1' } }, 'enséñame las fotos de prueba del día 28');
   await p.waitForSelector('#app >> text=Calendario de obra'); await p.click('nav .mic');
