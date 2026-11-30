@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v26'; // súbela junto con CACHE en sw.js
+const VERSION = 'v27'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 const $app = document.getElementById('app'), $nav = document.getElementById('nav');
 function h(tag, attrs, ...hijos) {
@@ -252,7 +252,7 @@ function tarjetaPersonal(datos) {
     const { dias, filas } = datos;
     pQuien.replaceChildren(...filas.map((t) => h('option', { value: t.id }, t.nombre)));
     caja.replaceChildren(
-      h('summary', {}, h('span', { style: 'flex:1' }, h('b', {}, 'Personal'),
+      h('summary', {}, h('span', { style: 'flex:1' }, h('b', {}, 'Personal de obra'),
         h('div', { class: 'mu' }, `${datos.hoyTrabajan} trabajando hoy · raya de la semana ${fmt(filas.reduce((a, f) => a + f.raya, 0))}`)),
         datos.falta > 0 ? h('b', { class: 'rojo' }, fmt(datos.falta)) : h('span', { class: 'tag t1' }, 'Al corriente')),
       h('div', { class: 'det' },
