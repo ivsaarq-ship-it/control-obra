@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v24'; // súbela junto con CACHE en sw.js
+const VERSION = 'v25'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 const $app = document.getElementById('app'), $nav = document.getElementById('nav');
 function h(tag, attrs, ...hijos) {
@@ -92,6 +92,7 @@ async function ir(vista, desdeAtras) {
   if (!desdeAtras && est.vista !== vista) history.pushState({ vista }, '');
   if (vista === 'pagos' && !desdeAtras) est.tabPagos = 'personas';
   est.vista = vista; menu();
+  document.getElementById('enc').classList.toggle('inicio', vista === 'inicio');
   try { await PANTALLAS[vista](); } catch (e) { pintar('Control de Obra', '', h('p', { class: 'error' }, mensaje(e))); }
 }
 // Al abrir un desplegable, se recorre la pantalla para verlo completo (arriba de la barra de abajo).
