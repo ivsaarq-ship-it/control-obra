@@ -9,7 +9,7 @@ window.__llamadas = [];
 window.__db = { empresas: [], proyectos: [], locales: [], cajas: [], proveedores: [], materiales: [], cambios: [], compra_lineas: [], conceptos_obra: [{ id: 'k1', proyecto_id: '*', nombre: 'Concreto', etapa: 'obra_negra', orden: 3 }], v_costo_etapa: [], v_costo_concepto: [],
   v_proyecto_finanzas: [], v_cajas_saldo: [], v_existencias: [], v_costo_local: [], v_compras_resumen: [],
   v_contratos_saldo: [], contratos_mano_obra: [], pagos_mano_obra: [], trabajadores: [], prestamos: [],
-  v_avance_concepto: [], v_avance_proyecto: [], avances_obra: [], presupuestos: [], partidas: [], v_partidas_detalle: [], generadores: [], insumos_apu: [], pagos: [], v_prestamos_saldo: [], fotos_obra: [], tareas_obra: [], planos_obra: [], tramites_obra: [], asistencias: [] };
+  v_avance_concepto: [], v_avance_proyecto: [], avances_obra: [], presupuestos: [], partidas: [], v_partidas_detalle: [], generadores: [], insumos_apu: [], pagos: [], v_prestamos_saldo: [], fotos_obra: [], tareas_obra: [], planos_obra: [], tramites_obra: [], asistencias: [], v_contratos_proveedor: [], contratos_proveedor: [] };
 window.__sesion = window.__sesionInicial;
 function consulta(tabla) {
   let filas = () => (window.__db[tabla] || []).slice(), filtros = [], unico = false, ins = null, upd = null;
@@ -367,9 +367,21 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
   await p.click('nav >> text=Inicio'); await p.waitForSelector('#app >> text=Calendario de obra');
   await p.click('.proveedores > summary');
   ok(await p.isVisible('summary:has-text("Herrería")') && !(await p.isVisible('text=Costo por m² de construcción')), 'inicio: proveedores por oficio en lugar del costo por m²');
-  await p.click('.giros summary:has-text("Herrería")'); await p.fill('.giros .per[open] input[placeholder="Nombre del proveedor"]', 'Herrería López'); await p.click('.giros .per[open] button:has-text("+ Agregar en Herrería")');
+  await p.click('.giros summary:has-text("Herrería")'); await p.fill('.giros .per[open] input[placeholder="Nombre del proveedor"]', 'Herrería López');
+  await p.fill('.giros .per[open] input[placeholder^="Presupuesto $"]', '20000'); await p.fill('.giros .per[open] input[placeholder^="Clave en Generadores"]', '001');
+  await p.click('.giros .per[open] button:has-text("+ Agregar en Herrería")');
   await p.waitForTimeout(300);
   ok(await p.evaluate(() => window.__llamadas.some((x) => x[0] === 'insert' && x[1] === 'proveedores' && x[2][0].giro === 'herreria' && x[2][0].nombre === 'Herrería López')), 'inicio: agregar proveedor queda en su oficio');
+  ok(await p.evaluate(() => window.__llamadas.some((x) => x[0] === 'insert' && x[1] === 'contratos_proveedor' && x[2][0].presupuesto === 20000 && x[2][0].clave === '001')), 'proveedor: presupuesto $20,000 ligado a la clave 001 de Generadores');
+  await p.evaluate(() => { const pr = window.__db.proyectos[0]; window.__db.proveedores.push({ id: 'pvh', empresa_id: window.__db.empresas[0].id, nombre: 'Herrería Ruiz', giro: 'herreria', telefono: '3311' });
+    window.__db.v_contratos_proveedor.push({ contrato_id: 'kh', proyecto_id: pr.id, proveedor_id: 'pvh', presupuesto: 20000, anticipo: 8000, pagado: 10000, saldo: 10000, clave: '001', extras: [{ campo: 'Plazo', valor: '3 semanas' }] }); });
+  await p.click('nav >> text=Corte'); await p.click('nav >> text=Inicio'); await p.waitForSelector('.proveedores');
+  if (!(await p.evaluate(() => document.querySelector('.proveedores').open))) await p.click('.proveedores > summary');
+  await p.click('.giros summary:has-text("Herrería")'); await p.click('summary:has-text("Herrería Ruiz")');
+  ok(await p.isVisible('text=3 semanas') && await p.isVisible('.per[open] b.rojo:has-text("$10,000.00")'), 'proveedor: presupuesto, anticipo, pagado, saldo y campos extra');
+  await p.click('button:has-text("Ver partidas del presupuesto 001")'); await p.waitForSelector('text=Solo partidas del presupuesto 001');
+  ok(true, 'proveedor: abre Generadores filtrado por su clave');
+  await p.click('button:has-text("Ver todas")'); await p.click('nav >> text=Inicio'); await p.waitForSelector('.proveedores');
   await p.evaluate(() => { window.__db.tramites_obra.push({ id: 'tr1', proyecto_id: window.__db.proyectos[0].id, tipo: 'licencia', estado: 'aprobado', folio: 'LC-123',
     fecha_vencimiento: new Date(Date.now() + 10 * 864e5).toLocaleDateString('en-CA'), archivado_en: null }); });
   await p.click('nav >> text=Corte'); await p.click('nav >> text=Inicio'); await p.waitForSelector('#app >> text=Calendario de obra');

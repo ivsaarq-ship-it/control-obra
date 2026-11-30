@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v39'; // súbela junto con CACHE en sw.js
+const VERSION = 'v40'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -222,27 +222,65 @@ function pantallaArranque() {
 
 // ───────── Proveedores por oficio (acceso directo desde Inicio) ─────────
 const GIROS = { concreto: 'Concreto', herreria: 'Herrería', carpinteria: 'Carpintería', fontaneria: 'Fontanería', electricidad: 'Electricidad', tablaroca: 'Tablaroca', materiales: 'Materiales', otro: 'Otros' };
-function tarjetaProveedores(provs) {
+function tarjetaProveedores(provs, contratos = []) {
   const msg = h('p', { class: 'error' });
   const guardar = (fn) => async (ev) => { ev.target.disabled = true; try { await fn(); avisar('Guardado'); ir('inicio'); } catch (e) { msg.textContent = mensaje(e); ev.target.disabled = false; } };
+  const num = (ph, v) => h('input', { type: 'number', step: 'any', inputmode: 'decimal', placeholder: ph, value: v == null ? '' : v });
+  const contratoDe = (pv) => contratos.find((k) => k.proveedor_id === pv.id);
+  const asegurarContrato = async (pv) => {
+    const k = contratoDe(pv); if (k) return k.contrato_id;
+    const id = uuid(); await q(sb.from('contratos_proveedor').insert({ id, empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, proveedor_id: pv.id }));
+    return id;
+  };
+  // Un proveedor: datos, presupuesto en esta obra, pagos, partidas de Generadores y campos extra.
+  const ficha = (pv) => {
+    const k = contratoDe(pv), extras = (k && Array.isArray(k.extras)) ? k.extras : [];
+    const pres = num('Presupuesto $', k ? k.presupuesto : ''), clave = h('input', { placeholder: 'Clave en Generadores (ej. 001)', value: (k && k.clave) || '' });
+    const exCampo = h('input', { placeholder: 'Campo (ej. Plazo)' }), exValor = h('input', { placeholder: 'Valor (ej. 3 semanas)' });
+    const tipo = h('select', {}, h('option', { value: 'anticipo' }, 'Anticipo'), h('option', { value: 'abono' }, 'Abono')), monto = num('Monto $'), caja = h('select', {}, est.cajas.map((c) => h('option', { value: c.id }, c.nombre)));
+    return h('details', { class: 'per' },
+      h('summary', {}, h('span', { style: 'flex:1;min-width:0' }, h('b', {}, pv.nombre), h('div', { class: 'mu' }, pv.telefono || 'Sin teléfono')),
+        k ? h('span', { class: 'df' }, 'Saldo ', h('b', { class: n(k.saldo) > 0 ? 'rojo' : 'verde' }, fmt(Math.max(0, n(k.saldo))))) : h('span', { class: 'mu' }, 'Sin presupuesto')),
+      h('div', { class: 'det' },
+        pv.telefono ? h('a', { class: 'btn o2 chico', href: 'tel:' + pv.telefono.replace(/[^0-9+]/g, '') }, 'Llamar') : null,
+        k ? [h('div', { class: 'mov' }, h('span', {}, 'Presupuesto'), dinero(k.presupuesto, 'b')), h('div', { class: 'mov' }, h('span', {}, 'Anticipo'), dinero(k.anticipo)),
+          h('div', { class: 'mov' }, h('span', {}, 'Pagado (anticipos + abonos)'), h('b', { class: 'verde' }, fmt(k.pagado))), h('div', { class: 'mov' }, h('span', {}, 'Saldo'), h('b', { class: n(k.saldo) > 0 ? 'rojo' : '' }, fmt(k.saldo))),
+          extras.map((x) => h('div', { class: 'mov' }, h('span', {}, x.campo), h('b', {}, x.valor)))] : null,
+        k && k.clave ? h('button', { class: 'btn', onclick: () => { est.filtroClave = k.clave; ir('generadores'); } }, `Ver partidas del presupuesto ${k.clave} en Generadores`) : null,
+        h('div', { class: 'b' }, 'Presupuesto en esta obra'), h('div', { class: 'grid2' }, pres, clave),
+        h('div', { class: 'grid2' }, exCampo, exValor),
+        h('button', { class: 'btn o2', onclick: guardar(async () => {
+          const ex = extras.slice(); if (exCampo.value.trim()) ex.push({ campo: exCampo.value.trim(), valor: exValor.value.trim() });
+          const datos = { presupuesto: n(pres.value), clave: clave.value.trim() || null, extras: ex };
+          if (k) await q(sb.from('contratos_proveedor').update(datos).eq('id', k.contrato_id));
+          else await q(sb.from('contratos_proveedor').insert({ id: uuid(), empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, proveedor_id: pv.id, ...datos }));
+        }) }, 'Guardar presupuesto y campos'),
+        h('div', { class: 'b' }, 'Registrar pago'), h('div', { class: 'grid2' }, tipo, monto), caja,
+        h('button', { class: 'btn', onclick: guardar(async () => {
+          if (!(n(monto.value) > 0)) throw new Error('Escribe el monto.');
+          const kid = await asegurarContrato(pv);
+          await q(sb.from('pagos').insert({ id: uuid(), empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, monto: n(monto.value), metodo: 'efectivo',
+            caja_id: caja.value || null, contrato_proveedor_id: kid, referencia: tipo.value }));
+        }) }, 'Registrar pago')));
+  };
   const grupo = (g) => {
     const ps = provs.filter((p) => (p.giro || 'otro') === g);
     const nom = h('input', { placeholder: 'Nombre del proveedor' }), tel = h('input', { type: 'tel', placeholder: 'Teléfono (opcional)' });
+    const pres = num('Presupuesto $ (opcional)'), clave = h('input', { placeholder: 'Clave en Generadores (opcional)' });
     return h('details', { class: 'per' }, h('summary', {}, h('b', {}, GIROS[g]), h('span', { class: 'mu', style: 'margin-left:auto' }, String(ps.length))),
-      h('div', { class: 'det' },
-        ps.map((p) => h('div', { class: 'mov' }, h('span', {}, h('b', {}, p.nombre), p.telefono ? h('div', { class: 'mu' }, p.telefono) : null),
-          h('span', { style: 'display:flex;gap:6px' }, p.telefono ? h('a', { class: 'btn o2 chico', href: 'tel:' + p.telefono.replace(/[^0-9+]/g, '') }, 'Llamar') : null,
-            h('button', { class: 'btn o2 chico', onclick: () => { est.tabPagos = 'proveedores'; ir('pagos'); setTimeout(() => { est.tabPagos = 'proveedores'; pantallaPagos(); }, 0); } }, 'Cuentas')),
-          )),
-        h('div', { class: 'grid2' }, nom, tel),
+      h('div', { class: 'det' }, ps.map(ficha),
+        h('div', { class: 'b' }, `Nuevo proveedor de ${GIROS[g]}`), h('div', { class: 'grid2' }, nom, tel), h('div', { class: 'grid2' }, pres, clave),
         h('button', { class: 'btn o2', onclick: guardar(async () => {
           if (!nom.value.trim()) throw new Error('Escribe el nombre.');
-          await q(sb.from('proveedores').insert({ id: uuid(), empresa_id: est.empresa.id, nombre: nom.value.trim(), telefono: tel.value.trim() || null, giro: g }));
+          const id = uuid();
+          await q(sb.from('proveedores').insert({ id, empresa_id: est.empresa.id, nombre: nom.value.trim(), telefono: tel.value.trim() || null, giro: g }));
+          if (n(pres.value) > 0 || clave.value.trim()) await q(sb.from('contratos_proveedor').insert({ id: uuid(), empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, proveedor_id: id, presupuesto: n(pres.value), clave: clave.value.trim() || null }));
         }) }, `+ Agregar en ${GIROS[g]}`)));
   };
+  const saldo = contratos.reduce((a, k) => a + Math.max(0, n(k.saldo)), 0);
   const caja = h('details', { class: 'per proveedores', open: est.provAbierto || false },
     h('summary', {}, h('span', { style: 'flex:1' }, h('b', {}, et('Proveedores')),
-      h('div', { class: 'mu' }, `${provs.length} registrado(s) · ordenados por oficio`))),
+      h('div', { class: 'mu' }, `${provs.length} registrado(s) · ordenados por oficio`)), saldo > 0 ? h('b', { class: 'rojo' }, fmt(saldo)) : null),
     h('div', { class: 'det' }, h('div', { class: 'giros' }, Object.keys(GIROS).map(grupo)), msg));
   caja.addEventListener('toggle', () => { est.provAbierto = caja.open; });
   return caja;
@@ -364,7 +402,7 @@ function selectorProyectos(texto) {
 async function pantallaInicio() {
   const __v = est.vista; // si cambias de pantalla mientras carga, esta ya no se pinta
   const pid = est.proyecto.id;
-  const [fin, cajas, cambios, compras, provs, etapas, conceptos, personas, avProy, tramites] = await Promise.all([
+  const [fin, cajas, cambios, compras, provs, etapas, conceptos, personas, avProy, tramites, contratosProv] = await Promise.all([
     q(sb.from('v_proyecto_finanzas').select('*').eq('proyecto_id', pid).maybeSingle()),
     q(sb.from('v_cajas_saldo').select('*').eq('empresa_id', est.empresa.id)),
     q(sb.from('cambios').select('id,descripcion,importe,estado').eq('proyecto_id', pid).is('archivado_en', null).order('creado_en', { ascending: false }).limit(6)),
@@ -375,9 +413,11 @@ async function pantallaInicio() {
     q(sb.from('v_contratos_saldo').select('falta,finiquitado').eq('proyecto_id', pid)).catch(() => []), // sin la 004 aplicada no truena
     q(sb.from('v_avance_proyecto').select('avance_real').eq('proyecto_id', pid).maybeSingle()).catch(() => null), // sin la 005 tampoco
     q(sb.from('tramites_obra').select('tipo,nombre,estado,fecha_vencimiento').eq('proyecto_id', pid).is('archivado_en', null)).catch(() => []),
+    q(sb.from('v_contratos_proveedor').select('*').eq('proyecto_id', pid)).catch(() => []),
   ]);
   const personal = await datosPersonal().catch(() => null);
-  const faltaManoObra = personas.filter((p) => !p.finiquitado).reduce((s, p) => s + Math.max(0, n(p.falta)), 0);
+  const faltaManoObra = personas.filter((p) => !p.finiquitado).reduce((s, p) => s + Math.max(0, n(p.falta)), 0)
+    + contratosProv.reduce((s, k) => s + Math.max(0, n(k.saldo)), 0); // incluye saldo con proveedores por presupuesto
   const lineas = compras.length ? await q(sb.from('compra_lineas').select('compra_id,descripcion,local_id').in('compra_id', compras.map((c) => c.compra_id))) : [];
   const f = fin || {}, prov = Object.fromEntries(provs.map((p) => [p.id, p.nombre]));
   const linea1 = (id) => lineas.find((l) => l.compra_id === id) || {};
@@ -455,7 +495,7 @@ async function pantallaInicio() {
     h('div', { class: 'sec' }, 'Requiere tu atención'),
     alertas.length ? alertas.map(([cl, t, d, v]) => h('div', { class: 'al ' + cl, onclick: () => ir(v) }, ic('alerta'), t, h('span', { class: 'd' }, d)))
       : h('div', { class: 'al ok' }, ic('ok'), 'Todo en orden'),
-    h('div', { class: 'dos' }, tarjetaProveedores(provs), tablaConceptos,
+    h('div', { class: 'dos' }, tarjetaProveedores(provs, contratosProv), tablaConceptos,
       cambios.length ? h('div', { class: 'c' }, h('h3', {}, 'Cambios a presupuesto'),
         cambios.map((c) => h('div', { class: 'mov' }, h('span', {}, c.descripcion), h('span', {}, dinero(c.importe), ' ',
           h('span', { class: 'tag ' + ({ aprobado: 't1', pendiente: 't2', rechazado: 't3' })[c.estado] }, c.estado)))),
@@ -819,6 +859,8 @@ async function pantallaGeneradores() {
     pres ? q(sb.from('v_partidas_detalle').select('*').eq('presupuesto_id', pres.id).order('orden')) : [],
     q(sb.from('v_proyecto_finanzas').select('comprometido').eq('proyecto_id', pid).maybeSingle()),
   ]);
+  const filtro = est.filtroClave;
+  if (filtro) partidas.splice(0, partidas.length, ...partidas.filter((p) => String(p.clave || '').startsWith(filtro)));
   const ids = partidas.map((p) => p.partida_id);
   const [gens, insumos] = ids.length ? await Promise.all([
     q(sb.from('generadores').select('*').in('partida_id', ids).order('orden')),
@@ -847,7 +889,7 @@ async function pantallaGeneradores() {
     const cant = num('Cantidad', p.cantidad), pu = num('Precio unitario', p.precio_unitario);
     const upd = (cambio) => hacer(async () => { await q(sb.from('partidas').update(cambio).eq('id', p.partida_id)); });
     return h('details', { class: 'per' },
-      h('summary', {}, h('span', { style: 'flex:1;min-width:0' }, h('b', {}, p.descripcion), h('div', { class: 'mu' }, `${cant_(p.cantidad)} ${p.unidad || ''} × ${fmt(p.precio_unitario)}`)),
+      h('summary', {}, h('span', { style: 'flex:1;min-width:0' }, h('b', {}, (p.clave ? p.clave + ' · ' : '') + p.descripcion), h('div', { class: 'mu' }, `${cant_(p.cantidad)} ${p.unidad || ''} × ${fmt(p.precio_unitario)}`)),
         h('span', { class: 'df' }, h('b', {}, fmt(p.importe)))),
       h('div', { class: 'det' },
         h('div', { class: 'b' }, 'Generador (medidas)'),
@@ -882,13 +924,14 @@ async function pantallaGeneradores() {
           h('button', { class: 'btn o2', onclick: upd({ cantidad: n(cant.value), precio_unitario: n(pu.value) }) }, 'Guardar a mano')] : null));
   };
 
-  const nDesc = h('input', { placeholder: 'Ej. Muro de block 15 cm' }), nU = h('input', { placeholder: 'Unidad (m², ml, m³, pza)' });
+  const nDesc = h('input', { placeholder: 'Ej. Muro de block 15 cm' }), nU = h('input', { placeholder: 'Unidad (m², ml, m³, pza)' }), nClave = h('input', { placeholder: 'Clave (ej. 001.1)', value: filtro || '' });
   const nCon = h('select', {}, est.conceptos.map((c) => h('option', { value: c.id }, c.nombre)));
   pintarSi(__v, 'Generadores y presupuesto', est.proyecto.nombre + (pres ? ` · versión ${pres.version} (${pres.estado === 'base' ? 'base, congelado' : 'borrador'})` : ''),
     h('div', { class: 'kpis' },
       h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Presupuesto'), h('div', { class: 'v' }, fmt(total))),
       h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Gastado'), h('div', { class: 'v' }, fmt(gastado))),
       h('div', { class: 'kpi ' + (total - gastado < 0 ? 'rojo' : '') }, h('div', { class: 't' }, 'Diferencia'), h('div', { class: 'v' }, dinero(total - gastado)))),
+    filtro ? h('div', { class: 'al am' }, ic('alerta'), `Solo partidas del presupuesto ${filtro}`, h('button', { class: 'btn o2 chico', style: 'margin-left:auto', onclick: () => { est.filtroClave = null; pantallaGeneradores(); } }, 'Ver todas')) : null,
     !editable ? h('div', { class: 'al am' }, ic('alerta'), 'Presupuesto base congelado.',
       h('button', { class: 'btn o2 chico', style: 'margin-left:auto', onclick: hacer(async () => { await q(sb.rpc('nueva_version_presupuesto', { p_origen: pres.id })); }) }, 'Nueva versión')) : null,
     partidas.length ? Object.keys(ETAPAS).map((et) => {
@@ -896,11 +939,11 @@ async function pantallaGeneradores() {
       return ps.length ? [h('div', { class: 'sec' }, `${ETAPAS[et]} · ${fmt(ps.reduce((s, p) => s + n(p.importe), 0))}`), ps.map(tarjeta)] : null;
     }) : h('div', { class: 'c mu' }, 'Todavía no hay conceptos. Agrega el primero abajo.'),
     editable ? h('details', { class: 'per' }, h('summary', {}, h('b', { style: 'color:var(--nar)' }, '+ Agregar concepto')),
-      h('div', { class: 'det' }, nDesc, h('label', {}, 'Va en', nCon), nU,
+      h('div', { class: 'det' }, nDesc, h('label', {}, 'Va en', nCon), h('div', { class: 'grid2' }, nU, nClave),
         h('button', { class: 'btn', onclick: hacer(async () => {
           if (!nDesc.value.trim()) throw new Error('Escribe el concepto.');
           const presId = await borrador();
-          await q(sb.from('partidas').insert({ id: uuid(), empresa_id: est.empresa.id, presupuesto_id: presId, descripcion: nDesc.value.trim(), unidad: nU.value.trim() || null,
+          await q(sb.from('partidas').insert({ id: uuid(), empresa_id: est.empresa.id, presupuesto_id: presId, descripcion: nDesc.value.trim(), unidad: nU.value.trim() || null, clave: nClave.value.trim() || null,
             concepto_id: nCon.value || null, orden: partidas.length }));
         }) }, 'Agregar'))) : null,
     msg,
