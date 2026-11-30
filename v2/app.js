@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v35'; // súbela junto con CACHE en sw.js
+const VERSION = 'v36'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -338,6 +338,22 @@ function tarjetaPersonal(datos) {
   return caja;
 }
 
+// Selector de proyecto con menú propio de la app: primero "+ Nuevo proyecto", luego los proyectos. Elegir uno lo abre en la pantalla actual.
+function selectorProyectos(texto) {
+  const menuP = h('div', { class: 'menu-proy', hidden: true, role: 'menu' },
+    h('button', { role: 'menuitem', class: 'nuevo', onclick: () => { menuP.hidden = true; ir('nuevoProyecto'); } }, '+ Nuevo proyecto'),
+    est.proyectos.map((p) => h('button', { role: 'menuitem', class: p.id === est.proyecto.id ? 'on' : '', onclick: () => { menuP.hidden = true; if (p.id !== est.proyecto.id) { guardado.set('proyecto', p.id); arrancar(); } } },
+      h('span', {}, p.nombre), p.id === est.proyecto.id ? h('span', {}, '✓') : null)));
+  const btnP = h('button', { class: 'sel-proy', 'aria-haspopup': 'menu', onclick: (e) => {
+    e.stopPropagation();
+    document.querySelectorAll('.menu-proy').forEach((m) => { if (m !== menuP) m.remove(); });
+    if (menuP.parentNode !== document.body) document.body.append(menuP);
+    const r = btnP.getBoundingClientRect(); menuP.style.top = r.bottom + 6 + 'px'; menuP.style.left = Math.max(12, r.left) + 'px';
+    menuP.hidden = !menuP.hidden;
+  } }, texto, h('span', { class: 'flecha', 'aria-hidden': 'true' }, '⌄'));
+  return h('div', { class: 'proy-wrap' }, btnP);
+}
+
 // ───────── Inicio ─────────
 async function pantallaInicio() {
   const pid = est.proyecto.id;
@@ -413,20 +429,7 @@ async function pantallaInicio() {
       ['comprometido', 'recibido', 'pagado', 'por_pagar'].map((k) => h('td', { class: 'n' }, dinero(c[k]))), h('td', {}, h('span', { class: 'tag ' + cl }, et))); }),
       h('tr', { class: 'tot' }, h('td', { colspan: 4 }, 'Total'), ['comprometido', 'recibido', 'pagado', 'por_pagar'].map((k) => h('td', { class: 'n' }, dinero(suma(k)))), h('td', {}))))) : null;
 
-  // Selector de proyecto con menú propio de la app (no el del teléfono).
-  const menuP = h('div', { class: 'menu-proy', hidden: true, role: 'menu' },
-    h('button', { role: 'menuitem', class: 'nuevo', onclick: () => { menuP.hidden = true; ir('nuevoProyecto'); } }, '+ Nuevo proyecto'),
-    est.proyectos.map((p) => h('button', { role: 'menuitem', class: p.id === est.proyecto.id ? 'on' : '', onclick: () => { menuP.hidden = true; if (p.id !== est.proyecto.id) { guardado.set('proyecto', p.id); arrancar(); } } },
-      h('span', {}, p.nombre), p.id === est.proyecto.id ? h('span', {}, '✓') : null)));
-  const btnP = h('button', { class: 'sel-proy', 'aria-haspopup': 'menu', onclick: (e) => {
-    e.stopPropagation();
-    // El menú se pone directo en la página para que quede encima de todo.
-    document.querySelectorAll('.menu-proy').forEach((m) => { if (m !== menuP) m.remove(); });
-    if (menuP.parentNode !== document.body) document.body.append(menuP);
-    const r = btnP.getBoundingClientRect(); menuP.style.top = r.bottom + 6 + 'px'; menuP.style.left = Math.max(12, r.left) + 'px';
-    menuP.hidden = !menuP.hidden;
-  } }, est.proyecto.nombre, h('span', { class: 'flecha', 'aria-hidden': 'true' }, '⌄'));
-  const selProy = h('div', { class: 'proy-wrap' }, btnP);
+  const selProy = selectorProyectos(est.proyecto.nombre);
 
   pintar(selProy, est.empresa.nombre,
     h('div', { class: 'kpis' },
@@ -1496,12 +1499,11 @@ async function pantallaProyectos() {
   };
   const nombre = h('input', { placeholder: 'Ej. Plaza Cerro del Tesoro' }), ubic = h('input', { placeholder: 'Ubicación (opcional)' }),
     m2n = h('input', { type: 'number', step: 'any', inputmode: 'decimal', placeholder: 'm² de construcción' });
-  pintar('Proyectos', est.empresa.nombre,
-    proys.map((p) => {
+  pintar(selectorProyectos('Proyectos'), est.empresa.nombre,
+    proys.filter((p) => p.id === est.proyecto.id).map((p) => {
       const nom = vaciarAlTocar(h('input', { value: p.nombre, placeholder: p.nombre })), m2 = h('input', { type: 'number', step: 'any', inputmode: 'decimal', value: p.m2_construccion ?? '', placeholder: 'm² de construcción' });
       return h('div', { class: 'c', style: 'display:grid;gap:8px' },
-        h('div', { class: 'row' }, h('span', {}, h('span', { class: 'b' }, p.nombre), h('div', { class: 'mu' }, 'Editar nombre y m² de este proyecto')),
-          p.id === est.proyecto.id ? h('span', { class: 'tag t1' }, 'Abierto') : h('button', { class: 'btn o2 chico', onclick: () => { guardado.set('proyecto', p.id); arrancar(); } }, 'Abrir')),
+        h('div', { class: 'row' }, h('span', {}, h('span', { class: 'b' }, p.nombre), h('div', { class: 'mu' }, 'Editar nombre y m² de este proyecto')), h('span', { class: 'tag t1' }, 'Abierto')),
         h('div', { class: 'grid2' }, h('label', {}, 'Nombre', nom), h('label', {}, 'm² de construcción', m2)),
         h('button', { class: 'btn o2 chico', onclick: hacer(async () => {
           if (!nom.value.trim()) throw new Error('Escribe el nombre.');

@@ -145,7 +145,8 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   ok(await p.evaluate(() => window.__llamadas.some((x) => x[0] === 'insert' && x[1] === 'proyectos' && x[2][0].nombre === 'Casa Juárez' && x[2][0].m2_construccion === 120 && x[2][0].tipo_obra === 'Casa habitación')), 'nuevo proyecto: guarda nombre, tipo de obra y m²');
   await p.waitForSelector('text=Conceptos de Casa Juárez');
   ok(await p.isVisible('text=+ Agregar concepto'), 'nuevo proyecto: al crearlo abre su edición con conceptos');
-  await p.click('button:has-text("Abrir")'); await p.waitForSelector('text=Conceptos de Proyecto de prueba');
+  ok(await p.locator('text=Editar nombre y m² de este proyecto').count() === 1, 'proyectos: solo se ve el proyecto abierto');
+  await p.click('#titulo .sel-proy'); await p.click('.menu-proy button:has-text("Proyecto de prueba")'); await p.waitForSelector('text=Conceptos de Proyecto de prueba');
   ok(await p.isVisible('text=Guardar cambios'), 'proyectos: se ve la lista con m² editables');
   await p.click('nav >> text=Inicio');
   // 4. Compra: no guarda si falta algo; luego manda todo en un solo paso.
