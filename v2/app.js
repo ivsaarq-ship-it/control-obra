@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v40'; // súbela junto con CACHE en sw.js
+const VERSION = 'v41'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -56,6 +56,7 @@ function pintarSi(v, ...args) { if (est.vista === v) pintar(...args); }
 function pintar(titulo, sub, ...contenido) {
   const t = document.getElementById('titulo');
   if (titulo instanceof Node) t.replaceChildren(titulo); else t.textContent = titulo;
+  const tira = document.getElementById('utilidad-tira'); if (tira) tira.remove();
   const elSub = document.getElementById('sub'); elSub.textContent = sub || ''; elSub.onclick = null; elSub.classList.remove('editable');
   $app.replaceChildren(...contenido.flat(Infinity).filter((x) => x != null && x !== false));
   window.scrollTo(0, 0);
@@ -398,6 +399,59 @@ function selectorProyectos(texto) {
   return h('div', { class: 'proy-wrap' }, btnP);
 }
 
+// ───────── Utilidad: precio de venta − lo gastado (compras + mano de obra + proveedores) ─────────
+async function datosUtilidad() {
+  const opc = (p) => q(p).catch(() => []), ids = est.proyectos.map((p) => p.id);
+  const [fins, mo, prov] = await Promise.all([
+    opc(sb.from('v_proyecto_finanzas').select('proyecto_id,comprometido').in('proyecto_id', ids)),
+    opc(sb.from('v_contratos_saldo').select('proyecto_id,pagado').in('proyecto_id', ids)),
+    opc(sb.from('v_contratos_proveedor').select('proyecto_id,pagado').in('proyecto_id', ids)),
+  ]);
+  const suma = (xs, pid, k) => xs.filter((x) => x.proyecto_id === pid).reduce((a, x) => a + n(x[k]), 0);
+  const filas = est.proyectos.map((p) => {
+    const costo = suma(fins, p.id, 'comprometido') + suma(mo, p.id, 'pagado') + suma(prov, p.id, 'pagado'), venta = n(p.precio_venta);
+    return { id: p.id, nombre: p.nombre, venta, costo, utilidad: venta - costo, pct: venta > 0 ? (100 * (venta - costo)) / venta : null };
+  });
+  const conVenta = filas.filter((f) => f.venta > 0), ventaT = conVenta.reduce((a, f) => a + f.venta, 0), utilT = conVenta.reduce((a, f) => a + f.utilidad, 0);
+  return { filas, obra: filas.find((f) => f.id === est.proyecto.id), pctTotal: ventaT > 0 ? (100 * utilT) / ventaT : null, utilTotal: utilT, hayVenta: conVenta.length > 0 };
+}
+const verUtilidad = () => guardado.get('verUtilidad') !== false;
+// Tira chica al pie de la franja azul de Inicio: % total, % de esta obra, utilidad general y el ojito para ocultarla.
+function tiraUtilidad(d) {
+  const enc = document.getElementById('enc'); if (!enc || !d) return;
+  const viejo = document.getElementById('utilidad-tira'); if (viejo) viejo.remove();
+  const visible = verUtilidad(), oculto = '•••';
+  const pctTxt = (v) => (v == null ? '—' : Math.round(v) + '%');
+  const chip = (t, valor, num) => { const b = h('b', {}, visible ? (num == null ? valor : '0') : oculto);
+    if (visible && num != null) { const t0 = performance.now(), fin = num, sub = (tt) => { const k = Math.min(1, (tt - t0) / 900); b.textContent = valor(fin * k); if (k < 1) requestAnimationFrame(sub); }; requestAnimationFrame(sub); }
+    return h('span', { class: 'chip-ut' }, t + ' ', b); };
+  const ojo = h('button', { class: 'ojo-ut', 'aria-label': visible ? 'Ocultar utilidad' : 'Mostrar utilidad', onclick: () => { guardado.set('verUtilidad', !visible); tiraUtilidad(d); } }, visible ? '👁' : '🙈');
+  const tira = h('div', { id: 'utilidad-tira' },
+    d.hayVenta || !visible ? [
+      chip('Utilidad total', d.pctTotal == null ? (() => '—') : (x) => Math.round(x) + '%', d.pctTotal),
+      chip(d.obra ? d.obra.nombre : 'Esta obra', d.obra && d.obra.pct != null ? (x) => Math.round(x) + '%' : () => '—', d.obra && d.obra.pct != null ? d.obra.pct : null),
+      chip('General', (x) => (x < 0 ? '−' : '') + fmt(x), d.utilTotal)]
+      : h('span', { class: 'chip-ut', onclick: () => ir('proyectos') }, 'Utilidad: captura el precio de venta en Proyectos'),
+    ojo);
+  enc.append(tira);
+}
+async function pantallaUtilidad() {
+  const d = await datosUtilidad(), visible = verUtilidad();
+  const oc = (x) => (visible ? x : '•••');
+  pintar('Utilidad', est.empresa.nombre,
+    h('div', { class: 'c row' }, h('span', {}, h('b', {}, 'Mostrar utilidad en Inicio'), h('div', { class: 'mu' }, visible ? 'Se ve arriba en Inicio' : 'Oculta para que nadie la vea')),
+      h('button', { class: 'btn ' + (visible ? 'o2' : '') + ' chico', onclick: () => { guardado.set('verUtilidad', !visible); pantallaUtilidad(); } }, visible ? 'Ocultar' : 'Mostrar')),
+    h('div', { class: 'kpis' },
+      h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Utilidad total'), h('div', { class: 'v' }, oc(d.pctTotal == null ? '—' : Math.round(d.pctTotal) + '%'))),
+      h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Esta obra'), h('div', { class: 'v' }, oc(d.obra && d.obra.pct != null ? Math.round(d.obra.pct) + '%' : '—'))),
+      h('div', { class: 'kpi' }, h('div', { class: 't' }, 'General'), h('div', { class: 'v' }, oc(fmt(d.utilTotal))))),
+    h('div', { class: 'c', style: 'overflow-x:auto' }, h('table', {},
+      h('thead', {}, h('tr', {}, h('th', {}, 'Obra'), ['Venta', 'Gastado', 'Utilidad', '%'].map((x) => h('th', { class: 'n' }, x)))),
+      h('tbody', {}, d.filas.map((f) => h('tr', {}, h('td', {}, f.nombre), h('td', { class: 'n' }, f.venta ? fmt(f.venta) : '—'), h('td', { class: 'n' }, fmt(f.costo)),
+        h('td', { class: 'n' }, oc(f.venta ? fmt(f.utilidad) : '—')), h('td', { class: 'n' }, oc(f.pct == null ? '—' : Math.round(f.pct) + '%'))))))),
+    h('p', { class: 'mu' }, 'Gastado = compras + mano de obra pagada + pagos a proveedores. El precio de venta se captura en Proyectos.'));
+}
+
 // ───────── Inicio ─────────
 async function pantallaInicio() {
   const __v = est.vista; // si cambias de pantalla mientras carga, esta ya no se pinta
@@ -508,6 +562,7 @@ async function pantallaInicio() {
     h('div', { class: 'modulos' }, MODULOS.map(([t, items]) => h('details', { class: 'mod' }, h('summary', {}, et(t)),
       h('div', {}, items.map(([nom, v]) => v ? h('button', { onclick: () => ir(v) }, nom) : h('span', { class: 'pronto' }, nom, ' · pronto')))))),
     h('p', { class: 'mu', style: 'text-align:center;margin:8px 0 0' }, `Versión ${VERSION} · `, h('button', { class: 'btn-discreto', onclick: actualizarApp }, 'Buscar actualización')));
+  if (est.vista === __v) tiraUtilidad(await datosUtilidad().catch(() => null));
 }
 // Nombre de la empresa (arriba en Inicio): se toca y se cambia, para quien use la app con su propia empresa.
 function empresaEditable() {
@@ -543,7 +598,7 @@ async function actualizarApp() {
 
 // Módulos de Inicio: 4 rectángulos que se despliegan. Sin pantalla todavía = "pronto".
 const MODULOS = [
-  ['Control', [['Presupuesto vs. gasto real', 'generadores'], ['Materiales y compras', 'materiales'], ['Mano de obra y estimaciones', 'pagos']]],
+  ['Control', [['Presupuesto vs. gasto real', 'generadores'], ['Materiales y compras', 'materiales'], ['Mano de obra y estimaciones', 'pagos'], ['Utilidad', 'utilidad']]],
   ['Planeación', [['Cronograma de obra', 'avance'], ['Asignación de tareas', 'tareas'], ['Bitácora e incidencias', 'tareas'], ['Evidencia fotográfica', 'avance']]],
   ['Documentación', [['Control de versiones', 'planos'], ['Permisos y licencias', 'tramites'], ['Anotaciones y visor', 'planos'], ['RFIs y cambios', null]]],
   ['Comunicación', [['Reporte en PDF', 'reporte'], ['Canal con cliente', null], ['Sin conexión y permisos', null]]],
@@ -1567,14 +1622,15 @@ async function pantallaProyectos() {
   pintarSi(__v, selectorProyectos('Proyectos'), est.empresa.nombre,
     proys.filter((p) => p.id === est.proyecto.id).map((p) => {
       const dirP = campoDireccion(p.ubicacion, p.latitud, p.longitud);
+      const venta = h('input', { type: 'number', step: 'any', inputmode: 'decimal', value: p.precio_venta ?? '', placeholder: 'Precio de venta o contrato $' });
       const nom = vaciarAlTocar(h('input', { value: p.nombre, placeholder: p.nombre })), m2 = h('input', { type: 'number', step: 'any', inputmode: 'decimal', value: p.m2_construccion ?? '', placeholder: 'm² de construcción' });
       return h('div', { class: 'c', style: 'display:grid;gap:8px' },
         h('div', { class: 'row' }, h('span', {}, h('span', { class: 'b' }, p.nombre), h('div', { class: 'mu' }, 'Editar nombre, m² y dirección de este proyecto')), h('span', { class: 'tag t1' }, 'Abierto')),
         h('div', { class: 'grid2' }, h('label', {}, 'Nombre', nom), h('label', {}, 'm² de construcción', m2)),
-        h('div', { class: 'mu' }, 'Dirección'), dirP.nodo,
+        h('div', { class: 'mu' }, 'Dirección'), dirP.nodo, h('label', {}, 'Precio de venta o contrato (para la utilidad)', venta),
         h('button', { class: 'btn o2 chico', onclick: hacer(async () => {
           if (!nom.value.trim()) throw new Error('Escribe el nombre.');
-          await q(sb.from('proyectos').update({ nombre: nom.value.trim(), m2_construccion: n(m2.value) > 0 ? n(m2.value) : null, ubicacion: dirP.valor() || null,
+          await q(sb.from('proyectos').update({ nombre: nom.value.trim(), m2_construccion: n(m2.value) > 0 ? n(m2.value) : null, ubicacion: dirP.valor() || null, precio_venta: n(venta.value) > 0 ? n(venta.value) : null,
             latitud: dirP.coords() ? dirP.coords()[0] : null, longitud: dirP.coords() ? dirP.coords()[1] : null }).eq('id', p.id));
         }) }, 'Guardar cambios'),
         proys.length > 1 ? h('button', { class: 'btn o2 chico', onclick: hacer(async () => {
@@ -1671,17 +1727,18 @@ async function pantallaNuevoProyecto() {
   const dir = campoDireccion('');
   const nombre = h('input', { placeholder: 'Ej. Casa Juárez, Locales Centro' }),
     m2n = h('input', { type: 'number', step: 'any', inputmode: 'decimal', placeholder: 'm² de construcción (opcional)' });
+  const ventaN = h('input', { type: 'number', step: 'any', inputmode: 'decimal', placeholder: 'Precio de venta o contrato $ (opcional)' });
   const tipo = h('select', {}, ['Casa habitación', 'Locales comerciales', 'Departamentos', 'Remodelación', 'Bodega o nave', 'Oficinas', 'Otro'].map((t) => h('option', { value: t }, t)));
   pintarSi(__v, 'Nuevo proyecto', est.empresa.nombre,
     h('div', { class: 'c', style: 'display:grid;gap:10px' },
-      h('label', {}, 'Nombre del proyecto u obra', nombre), h('div', { class: 'b', style: 'font-weight:400;color:var(--mu);font-size:14px' }, 'Dirección'), dir.nodo, h('label', {}, 'Tipo de obra', tipo), h('label', {}, 'm² de construcción', m2n),
+      h('label', {}, 'Nombre del proyecto u obra', nombre), h('div', { class: 'b', style: 'font-weight:400;color:var(--mu);font-size:14px' }, 'Dirección'), dir.nodo, h('label', {}, 'Tipo de obra', tipo), h('label', {}, 'm² de construcción', m2n), h('label', {}, 'Precio de venta o contrato', ventaN),
       h('button', { class: 'btn', onclick: async (ev) => {
         msg.textContent = '';
         if (!nombre.value.trim()) { msg.textContent = 'Escribe el nombre del proyecto.'; return; }
         ev.target.disabled = true;
         try {
           const id = uuid();
-          await q(sb.from('proyectos').insert({ id, empresa_id: est.empresa.id, nombre: nombre.value.trim(), ubicacion: dir.valor() || null, latitud: dir.coords() ? dir.coords()[0] : null, longitud: dir.coords() ? dir.coords()[1] : null, tipo_obra: tipo.value, m2_construccion: n(m2n.value) > 0 ? n(m2n.value) : null }));
+          await q(sb.from('proyectos').insert({ id, empresa_id: est.empresa.id, nombre: nombre.value.trim(), ubicacion: dir.valor() || null, latitud: dir.coords() ? dir.coords()[0] : null, longitud: dir.coords() ? dir.coords()[1] : null, tipo_obra: tipo.value, precio_venta: n(ventaN.value) > 0 ? n(ventaN.value) : null, m2_construccion: n(m2n.value) > 0 ? n(m2n.value) : null }));
           guardado.set('proyecto', id); avisar('Proyecto creado: agrega o cambia sus conceptos');
           await cargarContexto(); ir('proyectos');
         } catch (e) { msg.textContent = mensaje(e); ev.target.disabled = false; }
@@ -1689,7 +1746,7 @@ async function pantallaNuevoProyecto() {
   setTimeout(() => nombre.focus(), 50);
 }
 
-const PANTALLAS = { nuevoProyecto: pantallaNuevoProyecto, proyectos: pantallaProyectos, inicio: pantallaInicio, compra: pantallaCompra, materiales: pantallaMateriales, cajas: pantallaCajas,
+const PANTALLAS = { utilidad: pantallaUtilidad, nuevoProyecto: pantallaNuevoProyecto, proyectos: pantallaProyectos, inicio: pantallaInicio, compra: pantallaCompra, materiales: pantallaMateriales, cajas: pantallaCajas,
   corte: pantallaCorte, pagos: pantallaPagos, tareas: pantallaTareas, planos: pantallaPlanos, reporte: pantallaReporte, calendario: pantallaCalendario, permisos: () => { est.discInicial = 'permiso'; return pantallaPlanos(); }, tramites: pantallaTramites,
   avance: pantallaAvance,
   generadores: pantallaGeneradores };
