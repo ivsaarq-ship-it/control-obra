@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v60'; // súbela junto con CACHE en sw.js
+const VERSION = 'v61'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -85,6 +85,7 @@ const ETAPAS = { obra_negra: 'Obra negra', obra_gris: 'Obra gris', obra_blanca: 
 const nombreLocal = (id) => (est.locales.find((l) => l.id === id) || {}).nombre || 'General';
 
 async function cargarContexto() {
+  Object.keys(pantallasGuardadas).forEach((k) => delete pantallasGuardadas[k]); // al cambiar de proyecto o empresa no se reciclan pantallas del anterior
   const empresas = await q(sb.from('empresas').select('id,nombre,etiquetas').is('archivado_en', null).order('creado_en')).catch(() => q(sb.from('empresas').select('id,nombre').is('archivado_en', null).order('creado_en')));
   if (!empresas.length) return false;
   est.empresa = empresas.find((e) => e.id === guardado.get('empresa')) || empresas[0];
