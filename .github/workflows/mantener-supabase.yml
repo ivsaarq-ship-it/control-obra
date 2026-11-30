@@ -1,0 +1,19 @@
+# Robot: le "toca la puerta" a Supabase cada día para que el proyecto gratuito no se pause por inactividad.
+# Usa solo la clave pública de la app (la misma que ya está en app.js); no necesita secretos.
+name: Mantener Supabase activo
+on:
+  schedule:
+    - cron: '17 15 * * *'   # todos los días 15:17 UTC (09:17 hora de Guadalajara)
+  workflow_dispatch: {}
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Consultar Supabase
+        run: |
+          code=$(curl -s -o /tmp/r.txt -w '%{http_code}' --retry 3 --retry-delay 10 \
+            -H 'apikey: sb_publishable_5TKGusExaCXy3lBD4C-scg_rTn0rZhA' \
+            'https://idqajsltwhhpfhfbvcfm.supabase.co/rest/v1/empresas?select=id&limit=1')
+          echo "Respuesta: $code"; cat /tmp/r.txt
+          # Un 'permiso denegado' (42501) también es buena señal: llegó hasta la base de datos, que es lo que cuenta como actividad.
+          grep -q '42501' /tmp/r.txt || test "$code" = "200"
