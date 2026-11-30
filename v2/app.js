@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v27'; // súbela junto con CACHE en sw.js
+const VERSION = 'v28'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 const $app = document.getElementById('app'), $nav = document.getElementById('nav');
 function h(tag, attrs, ...hijos) {
@@ -325,7 +325,7 @@ async function pantallaInicio() {
 
   // Lo que requiere atención (todo sale de datos reales).
   const alertas = [];
-  cajas.filter((c) => n(c.saldo) < 0).forEach((c) => alertas.push(['', `${c.nombre} en negativo (de tu bolsa)`, dinero(c.saldo), 'cajas']));
+  cajas.filter((c) => n(c.saldo) < 0).forEach((c) => alertas.push(['', c.nombre, dinero(c.saldo), 'cajas']));
   const pend = cambios.filter((c) => c.estado === 'pendiente');
   if (pend.length) alertas.push(['am', `${pend.length} cambio(s) por aprobar`, dinero(f.cambios_pendientes), 'inicio']);
   const porPagar = compras.filter((c) => n(c.por_pagar) > 0);
@@ -1382,7 +1382,7 @@ async function pantallaCajas() {
   pintar('Cajas', est.empresa.nombre,
     h('div', { class: 'c' }, saldos.map((c) => h('div', { class: 'row', style: 'padding:6px 0' },
       h('span', {}, c.nombre, h('div', { class: 'mu' }, c.tipo === 'chica' ? 'Por comprobar' : c.tipo === 'banco' ? 'Banco' : 'Caja grande')), dinero(c.saldo, 'b'))),
-      h('p', { class: 'mu' }, 'En rojo: pusiste de tu bolsa o falta reponer.')),
+      null),
     h('div', { class: 'c', style: 'display:grid;gap:10px' }, h('div', { class: 'b' }, 'Meter dinero (capital o préstamo)'),
       h('label', {}, 'A qué caja', cajaEntra), monto, origen,
       h('button', { class: 'btn', onclick: hacer(async () => {
