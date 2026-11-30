@@ -27,7 +27,8 @@ function consulta(tabla) {
       if (ins) { ins.forEach((r) => { r.id = r.id || crypto.randomUUID(); (window.__db[tabla] ||= []).push(r); });
         window.__llamadas.push(['insert', tabla, ins]); return Promise.resolve({ data: ins, error: null }).then(ok, mal); }
       let d = filas().filter((r) => filtros.every((f) => f(r)));
-      return Promise.resolve({ data: unico ? (d[0] || null) : d, error: null }).then(ok, mal);
+      const res = { data: unico ? (d[0] || null) : d, error: null };
+      return (window.__tardaDatos ? new Promise((r) => setTimeout(() => r(res), 600)) : Promise.resolve(res)).then(ok, mal);
     },
   };
   return api;
@@ -132,7 +133,11 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   await p.waitForSelector('text=Compras de hoy');
   await cap(p, 'corte');
   ok(await p.isVisible('text=Ferretería Centro') && (await p.textContent('.kpis')).includes('$800.00'), 'corte del día: suma solo las compras de hoy ($800)');
+  await p.evaluate(() => { window.__tardaDatos = true; });
   await p.goBack();
+  await p.waitForTimeout(40);
+  ok(await p.isVisible('text=Requiere tu atención') && !(await p.isVisible('text=Compras de hoy')), 'atrás: la pantalla anterior aparece al instante, sin brinco');
+  await p.evaluate(() => { window.__tardaDatos = false; });
   await p.waitForSelector('text=Requiere tu atención');
   ok(await p.isVisible('#app >> text=Calendario de obra'), 'atrás regresa a Inicio en vez de salir de la app');
 
@@ -407,7 +412,9 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
   await p.click('.panel-menu button:has-text("Guardar nombres")'); await p.waitForTimeout(400);
   ok(await p.evaluate(() => window.__llamadas.some((x) => x[0] === 'update' && x[1] === 'empresas' && x[2].nombre === 'Constructora Pérez' && x[2].etiquetas.Pagos === 'Rayas y pagos')), 'menú ☰: cambia nombre de empresa y de secciones');
   ok((await p.textContent('#sub')).includes('Constructora Pérez') && await p.isVisible('.rap:has-text("Rayas y pagos")'), 'inicio: muestra los nombres nuevos');
-  await p.click('#menu-gral'); await p.click('.panel-menu button:has-text("Proyectos")'); await p.waitForSelector('text=+ Nuevo proyecto');
+  await p.click('#menu-gral'); await p.click('.panel-menu summary:has-text("Editar nombres")'); await p.waitForTimeout(200);
+  ok(await p.evaluate(() => { const m = document.querySelector('.panel-menu'); return m.scrollHeight > m.clientHeight && getComputedStyle(document.body).overflow === 'hidden'; }), 'menú ☰: el panel se recorre y el fondo no se mueve');
+  await p.click('.panel-menu button:has-text("Proyectos")'); await p.waitForSelector('text=+ Nuevo proyecto');
   ok(true, 'menú ☰: lleva a otras secciones');
 
   // 6g. Reporte en PDF.

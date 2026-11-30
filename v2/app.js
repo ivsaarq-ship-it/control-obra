@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v37'; // súbela junto con CACHE en sw.js
+const VERSION = 'v39'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -52,6 +52,7 @@ function avisar(txt) {
   const a = h('div', { class: 'aviso', style: 'position:fixed;left:16px;right:16px;bottom:80px;z-index:9' }, txt);
   document.body.append(a); setTimeout(() => a.remove(), 3500);
 }
+function pintarSi(v, ...args) { if (est.vista === v) pintar(...args); }
 function pintar(titulo, sub, ...contenido) {
   const t = document.getElementById('titulo');
   if (titulo instanceof Node) t.replaceChildren(titulo); else t.textContent = titulo;
@@ -94,7 +95,7 @@ function botonMenuGeneral() {
 }
 function abrirMenuGeneral() {
   document.querySelectorAll('.panel-menu, .velo').forEach((x) => x.remove());
-  const cerrar = () => { panel.remove(); velo.remove(); };
+  const cerrar = () => { panel.remove(); velo.remove(); document.body.classList.remove('sin-scroll'); };
   const velo = h('div', { class: 'velo', onclick: () => cerrar() });
   const ir2 = (v) => () => { cerrar(); ir(v); };
   const empresa = h('input', { value: est.empresa.nombre, 'aria-label': 'Nombre de la empresa' });
@@ -118,7 +119,7 @@ function abrirMenuGeneral() {
         } }, 'Guardar nombres'), msg)),
     h('div', { class: 'menu-lista' }, h('button', { onclick: () => { cerrar(); actualizarApp(); } }, `Buscar actualización (versión ${VERSION})`),
       h('button', { onclick: async () => { cerrar(); await sb.auth.signOut(); } }, 'Salir')));
-  document.body.append(velo, panel);
+  document.body.append(velo, panel); document.body.classList.add('sin-scroll');
 }
 
 function menu() {
@@ -136,13 +137,18 @@ function menu() {
 }
 document.addEventListener('click', (e) => { if (!e.target.closest || !e.target.closest('.proy-wrap, .menu-proy')) document.querySelectorAll('.menu-proy').forEach((m) => { m.hidden = true; }); });
 // "Atrás" del celular regresa a la pantalla anterior en vez de salir de la app.
+// Cada pantalla se guarda al salir; al regresar con "atrás" se muestra al instante (sin brinco) y luego se actualiza.
+const pantallasGuardadas = {};
 async function ir(vista, desdeAtras) {
   if (!PANTALLAS[vista]) vista = 'inicio';
   if (!desdeAtras && est.vista !== vista) history.pushState({ vista }, '');
+  if (est.vista && $app.childNodes.length) pantallasGuardadas[est.vista] = { t: [...document.getElementById('titulo').childNodes], s: document.getElementById('sub').textContent, a: [...$app.childNodes], y: window.scrollY };
+  const previa = desdeAtras && pantallasGuardadas[vista];
   if (vista === 'pagos' && !desdeAtras) est.tabPagos = 'personas';
   est.vista = vista; menu();
   document.getElementById('enc').classList.toggle('inicio', vista === 'inicio');
-  try { await PANTALLAS[vista](); } catch (e) { pintar('Control de Obra', '', h('p', { class: 'error' }, mensaje(e))); }
+  if (previa) { document.getElementById('titulo').replaceChildren(...previa.t); document.getElementById('sub').textContent = previa.s; $app.replaceChildren(...previa.a); window.scrollTo(0, previa.y); }
+  try { await PANTALLAS[vista](); if (previa) window.scrollTo(0, previa.y); } catch (e) { pintar('Control de Obra', '', h('p', { class: 'error' }, mensaje(e))); }
 }
 // Al abrir un desplegable, se recorre la pantalla para verlo completo (arriba de la barra de abajo).
 function mostrarCompleto(d) {
@@ -356,6 +362,7 @@ function selectorProyectos(texto) {
 
 // ───────── Inicio ─────────
 async function pantallaInicio() {
+  const __v = est.vista; // si cambias de pantalla mientras carga, esta ya no se pinta
   const pid = est.proyecto.id;
   const [fin, cajas, cambios, compras, provs, etapas, conceptos, personas, avProy, tramites] = await Promise.all([
     q(sb.from('v_proyecto_finanzas').select('*').eq('proyecto_id', pid).maybeSingle()),
@@ -431,7 +438,7 @@ async function pantallaInicio() {
 
   const selProy = selectorProyectos(est.proyecto.nombre);
 
-  pintar(selProy, est.empresa.nombre,
+  pintarSi(__v, selProy, est.empresa.nombre,
     h('div', { class: 'kpis' },
       kpi('Presupuesto vigente', vigente, `Base ${fmt(f.presupuesto_base)} + cambios ${fmt(f.cambios_aprobados)}`, 'solo-pc'),
       kpiAvance,
@@ -504,6 +511,7 @@ const MODULOS = [
 
 // ───────── Corte del día ─────────
 async function pantallaCorte() {
+  const __v = est.vista; // si cambias de pantalla mientras carga, esta ya no se pinta
   const dia = hoy();
   const [compras, personas] = await Promise.all([
     q(sb.from('v_compras_resumen').select('*').eq('proyecto_id', est.proyecto.id).eq('fecha', dia)),
@@ -515,7 +523,7 @@ async function pantallaCorte() {
   const prov = Object.fromEntries(provs.map((p) => [p.id, p.nombre]));
   const suma = (k) => compras.reduce((s, c) => s + n(c[k]), 0), manoObra = pagosMO.reduce((s, p) => s + n(p.monto), 0);
   const caja = (t, v) => h('div', { class: 'kpi' }, h('div', { class: 't' }, t), h('div', { class: 'v' }, dinero(v)));
-  pintar('Corte del día', est.proyecto.nombre + ' · ' + dia.split('-').reverse().join('/'),
+  pintarSi(__v, 'Corte del día', est.proyecto.nombre + ' · ' + dia.split('-').reverse().join('/'),
     h('div', { class: 'kpis' }, caja('Gastado hoy', suma('comprometido') + manoObra), caja('Pagado hoy', suma('pagado') + manoObra), caja('Quedó por pagar', suma('por_pagar'))),
     h('div', { class: 'c' }, h('h3', {}, 'Compras de hoy'),
       compras.length ? compras.map((c) => h('div', { class: 'mov' }, h('span', {}, prov[c.proveedor_id] || 'Sin proveedor', c.folio ? h('div', { class: 'mu' }, 'Folio ' + c.folio) : null), dinero(c.comprometido)))
@@ -534,6 +542,7 @@ function pestanasPagos(actual) {
     h('button', { onclick: () => ir('avance') }, 'Calendario'));
 }
 async function pantallaPagos() {
+  const __v = est.vista; // si cambias de pantalla mientras carga, esta ya no se pinta
   if (est.tabPagos === 'proveedores') return pantallaProveedores();
   if (est.tabPagos === 'bitacora') return pantallaBitacora();
   const pid = est.proyecto.id;
@@ -586,7 +595,7 @@ async function pantallaPagos() {
   const nom = h('input', { placeholder: 'Nombre' }), oficio = h('input', { placeholder: 'Oficio (maestro, herrero, carpintero…)' });
   const forma = h('select', {}, Object.entries(FORMAS).map(([v, t]) => h('option', { value: v }, t)));
   const contratado = num('Monto contratado (total)');
-  pintar(et('Pagos'), est.proyecto.nombre, pestanasPagos('personas'),
+  pintarSi(__v, et('Pagos'), est.proyecto.nombre, pestanasPagos('personas'),
     h('div', { class: 'kpis' },
       h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Dado'), h('div', { class: 'v verde' }, fmt(suma('pagado')))),
       h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Falta'), h('div', { class: 'v rojo' }, fmt(faltaTotal))),
@@ -607,6 +616,7 @@ async function pantallaPagos() {
 
 // ───────── Proveedores: cuánto se le debe a cada uno y pagarle ─────────
 async function pantallaProveedores() {
+  const __v = est.vista; // si cambias de pantalla mientras carga, esta ya no se pinta
   const pid = est.proyecto.id;
   const [compras, provs] = await Promise.all([
     q(sb.from('v_compras_resumen').select('*').eq('proyecto_id', pid).order('fecha', { ascending: false })),
@@ -640,7 +650,7 @@ async function pantallaProveedores() {
             await q(sb.from('pagos').insert({ id: uuid(), empresa_id: est.empresa.id, proyecto_id: pid, compra_id: c.compra_id, monto: n(monto.value), metodo: metodo.value, caja_id: caja.value || null }));
           }) }, 'Pagar'))] : null);
     })));
-  pintar(et('Pagos'), est.proyecto.nombre, pestanasPagos('proveedores'),
+  pintarSi(__v, et('Pagos'), est.proyecto.nombre, pestanasPagos('proveedores'),
     h('div', { class: 'kpis' },
       h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Pagado'), h('div', { class: 'v verde' }, fmt(suma(compras, 'pagado')))),
       h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Se debe'), h('div', { class: 'v rojo' }, fmt(Math.max(0, suma(compras, 'por_pagar'))))),
@@ -651,6 +661,7 @@ async function pantallaProveedores() {
 
 // ───────── Bitácora: todo lo que pasó en la obra, por día ─────────
 async function pantallaBitacora() {
+  const __v = est.vista; // si cambias de pantalla mientras carga, esta ya no se pinta
   const pid = est.proyecto.id;
   const opc = (p) => q(p).catch(() => []); // si falta una migración, esa parte sale vacía
   const [compras, pagos, personas, prestamos, avances, provs] = await Promise.all([
@@ -673,7 +684,7 @@ async function pantallaBitacora() {
     ...avances.filter((a) => !a.cancelado_en).map((a) => ({ f: a.fecha, t: 'Avance', d: (concepto[a.concepto_id] || 'Concepto') + (a.hecho ? ' · ' + a.hecho : ''), v: h('b', {}, n(a.avance) + '%'), cl: 't3' })),
   ].filter((i) => i.f).sort((a, b) => String(b.f).localeCompare(String(a.f)));
   const dias = [...new Set(items.map((i) => i.f))];
-  pintar(et('Pagos'), est.proyecto.nombre, pestanasPagos('bitacora'),
+  pintarSi(__v, et('Pagos'), est.proyecto.nombre, pestanasPagos('bitacora'),
     items.length ? dias.map((d) => h('div', { class: 'c' }, h('h3', {}, fechaCorta(d)),
       items.filter((i) => i.f === d).map((i) => h('div', { class: 'mov' }, h('span', {}, h('span', { class: 'tag ' + i.cl }, i.t), ' ', i.d), i.v))))
       : h('div', { class: 'c mu' }, 'Todavía no hay movimientos.'));
@@ -728,6 +739,7 @@ async function conUrls(filas) {
 // ───────── Avance de obra: calendario (plan vs real por concepto) ─────────
 const fechaCorta = (d) => d ? String(d).slice(5).split('-').reverse().join('/') : '—';
 async function pantallaAvance() {
+  const __v = est.vista; // si cambias de pantalla mientras carga, esta ya no se pinta
   const pid = est.proyecto.id;
   const [conceptos, total, registros] = await Promise.all([
     q(sb.from('v_avance_concepto').select('*').eq('proyecto_id', pid).order('orden')),
@@ -770,7 +782,7 @@ async function pantallaAvance() {
   const vivos = registros.filter((r) => !r.cancelado_en);
   const foto = selectorFoto('Foto de avance'), fotoNota = h('input', { placeholder: 'Nota de la foto (opcional)' });
   const fotoCon = h('select', {}, h('option', { value: '' }, 'Concepto (opcional)'), conceptos.map((c) => h('option', { value: c.concepto_id }, c.nombre)));
-  pintar(et('Avance de obra'), est.proyecto.nombre,
+  pintarSi(__v, et('Avance de obra'), est.proyecto.nombre,
     h('div', { class: 'c', style: 'display:grid;gap:10px' }, foto.nodo, fotoCon, fotoNota,
       h('button', { class: 'btn o2', onclick: hacer(async () => {
         if (!foto.archivo()) throw new Error('Toma o elige una foto.');
@@ -798,6 +810,7 @@ async function pantallaAvance() {
 // ───────── Generadores y presupuesto (con precios unitarios) ─────────
 const TIPOS_APU = { material: 'Material', mano_obra: 'Mano de obra', equipo: 'Equipo' };
 async function pantallaGeneradores() {
+  const __v = est.vista; // si cambias de pantalla mientras carga, esta ya no se pinta
   const pid = est.proyecto.id;
   const presupuestos = await q(sb.from('presupuestos').select('id,version,nombre,estado').eq('proyecto_id', pid).is('archivado_en', null).order('version', { ascending: false }));
   const pres = presupuestos.find((p) => p.estado === 'borrador') || presupuestos.find((p) => p.estado === 'base') || null;
@@ -871,7 +884,7 @@ async function pantallaGeneradores() {
 
   const nDesc = h('input', { placeholder: 'Ej. Muro de block 15 cm' }), nU = h('input', { placeholder: 'Unidad (m², ml, m³, pza)' });
   const nCon = h('select', {}, est.conceptos.map((c) => h('option', { value: c.id }, c.nombre)));
-  pintar('Generadores y presupuesto', est.proyecto.nombre + (pres ? ` · versión ${pres.version} (${pres.estado === 'base' ? 'base, congelado' : 'borrador'})` : ''),
+  pintarSi(__v, 'Generadores y presupuesto', est.proyecto.nombre + (pres ? ` · versión ${pres.version} (${pres.estado === 'base' ? 'base, congelado' : 'borrador'})` : ''),
     h('div', { class: 'kpis' },
       h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Presupuesto'), h('div', { class: 'v' }, fmt(total))),
       h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Gastado'), h('div', { class: 'v' }, fmt(gastado))),
@@ -901,6 +914,7 @@ const cant_ = (x) => cant(x);
 // ───────── Tareas e incidencias (punch list) ─────────
 const ESTADOS_TAREA = { pendiente: 'Pendiente', en_curso: 'En curso', hecha: 'Hecha' };
 async function pantallaTareas() {
+  const __v = est.vista; // si cambias de pantalla mientras carga, esta ya no se pinta
   const pid = est.proyecto.id, verHechas = est.tabTareas === 'hechas';
   const tareas = await q(sb.from('tareas_obra').select('*').eq('proyecto_id', pid).is('archivado_en', null).order('creado_en', { ascending: false }));
   const msg = h('p', { class: 'error' });
@@ -924,7 +938,7 @@ async function pantallaTareas() {
   const prio = h('select', {}, h('option', { value: 'alta' }, 'Alta'), h('option', { value: 'media', selected: true }, 'Media'), h('option', { value: 'baja' }, 'Baja'));
   const limite = h('input', { type: 'date' }), notas = h('input', { placeholder: 'Notas (opcional)' });
   const t = (v, txt) => h('button', { class: (est.tabTareas || 'abiertas') === v ? 'on' : '', onclick: () => { est.tabTareas = v; pantallaTareas(); } }, txt);
-  pintar('Tareas e incidencias', est.proyecto.nombre,
+  pintarSi(__v, 'Tareas e incidencias', est.proyecto.nombre,
     h('div', { class: 'kpis' },
       h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Pendientes'), h('div', { class: 'v' }, String(abiertas.length))),
       h('div', { class: 'kpi rojo' }, h('div', { class: 't' }, 'Alta prioridad'), h('div', { class: 'v' }, String(abiertas.filter((x) => x.prioridad === 'alta').length))),
@@ -944,6 +958,7 @@ async function pantallaTareas() {
 // ───────── Documentación: planos y archivos con versiones ─────────
 const DISCIPLINAS = { arquitectonico: 'Arquitectónico', estructural: 'Estructural', instalaciones: 'Instalaciones', presupuesto: 'Presupuesto / generadores', contrato: 'Contratos', permiso: 'Permisos y licencias', otro: 'Otros' };
 async function pantallaPlanos() {
+  const __v = est.vista; // si cambias de pantalla mientras carga, esta ya no se pinta
   const pid = est.proyecto.id;
   const todos = (await q(sb.from('planos_obra').select('id,nombre,disciplina,version,ruta,archivo_nombre,notas,fecha,cancelado_en').eq('proyecto_id', pid).order('version', { ascending: false })))
     .filter((x) => !x.cancelado_en);
@@ -974,7 +989,7 @@ async function pantallaPlanos() {
       h('div', { class: 'det' }, historial.map((y) => h('div', { class: 'mov' }, h('span', {}, `Versión ${y.version}`, h('div', { class: 'mu' }, fechaCorta(y.fecha) + (y.notas ? ' · ' + y.notas : '') + (y.archivo_nombre ? ' · ' + y.archivo_nombre : ''))),
         h('button', { class: 'btn o2 chico', onclick: abrir(y.ruta) }, 'Ver')))));
   };
-  pintar('Documentación y planos', est.proyecto.nombre,
+  pintarSi(__v, 'Documentación y planos', est.proyecto.nombre,
     h('div', { class: 'c', style: 'display:grid;gap:10px' }, h('div', { class: 'b' }, 'Subir plano o documento'),
       h('p', { class: 'mu', style: 'margin:0' }, 'PDF, DWG, Excel o imagen. Si el nombre ya existe, se guarda como versión nueva.'),
       selArch.nodo, nombre, nombres, h('label', {}, 'Tipo', disc), notas,
@@ -994,6 +1009,7 @@ async function pantallaPlanos() {
 
 // ───────── Reporte de obra (se guarda como PDF desde el celular) ─────────
 async function pantallaReporte() {
+  const __v = est.vista; // si cambias de pantalla mientras carga, esta ya no se pinta
   const pid = est.proyecto.id, opc = (p) => q(p).catch(() => []);
   const inicioMes = hoy().slice(0, 8) + '01';
   est.repDesde = est.repDesde || inicioMes; est.repHasta = est.repHasta || hoy();
@@ -1020,7 +1036,7 @@ async function pantallaReporte() {
   const fila = (a, b) => h('div', { class: 'mov' }, h('span', {}, a), b);
   const desde = h('input', { type: 'date', value: est.repDesde }), hasta = h('input', { type: 'date', value: est.repHasta });
   const enConcepto = avCon.filter((c) => c.inicio_plan || n(c.avance_real) > 0);
-  pintar('Reporte de obra', est.proyecto.nombre,
+  pintarSi(__v, 'Reporte de obra', est.proyecto.nombre,
     h('div', { class: 'c no-imprimir', style: 'display:grid;gap:10px' },
       h('div', { class: 'grid2' }, h('label', {}, 'Desde', desde), h('label', {}, 'Hasta', hasta)),
       h('button', { class: 'btn o2', onclick: () => { est.repDesde = desde.value || inicioMes; est.repHasta = hasta.value || hoy(); pantallaReporte(); } }, 'Actualizar periodo'),
@@ -1061,6 +1077,7 @@ const DIAS_SEM = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 const TIPOS_EV = { avance: 'Avances', foto: 'Fotos', compra: 'Compras', pago: 'Pagos a personas', archivo: 'Archivos', tarea: 'Tareas terminadas' };
 const iso = (d) => d.toLocaleDateString('en-CA');
 async function pantallaCalendario() {
+  const __v = est.vista; // si cambias de pantalla mientras carga, esta ya no se pinta
   const pid = est.proyecto.id, opc = (p) => q(p).catch(() => []);
   est.calVista = est.calVista || 'mes'; est.calFecha = est.calFecha || hoy(); est.calDia = est.calDia || hoy();
   const [avances, fotosR, compras, provs, personas, tareas, planos] = await Promise.all([
@@ -1181,7 +1198,7 @@ async function pantallaCalendario() {
         : es.map((e) => h('div', { class: 'mov' }, h('span', {}, e.txt), e.ruta ? h('button', { class: 'btn o2 chico', onclick: verArchivo(e.ruta) }, 'Ver') : e.v != null ? dinero(e.v) : null))));
   };
   const vistaBtn = (v, txt) => h('button', { class: vista === v ? 'on' : '', onclick: () => { est.calVista = v; if (v === 'dia') est.calFecha = est.calDia; pantallaCalendario(); } }, txt);
-  pintar(et('Calendario de obra'), est.proyecto.nombre,
+  pintarSi(__v, et('Calendario de obra'), est.proyecto.nombre,
     h('div', { class: 'pestanas' }, vistaBtn('dia', 'Día'), vistaBtn('semana', 'Semana'), vistaBtn('mes', 'Mes'), vistaBtn('anio', 'Año'), vistaBtn('programa', 'Programa')),
     h('div', { style: 'display:flex;justify-content:flex-end;margin-top:-4px' }, h('button', { class: 'btn-discreto' + (vista === 'dinamico' ? ' on' : ''), onclick: () => { est.calVista = vista === 'dinamico' ? 'mes' : 'dinamico'; pantallaCalendario(); } }, vista === 'dinamico' ? '← Calendario' : '▦ Vista dinámica')),
     h('div', { class: 'c' },
@@ -1207,6 +1224,7 @@ const TRAMITES = {
 };
 const ESTADOS_TR = { pendiente: ['Pendiente', 't2'], en_tramite: ['En trámite', 't4'], aprobado: ['Aprobado', 't1'], vencido: ['Vencido', 't3'], no_aplica: ['No aplica', ''] };
 async function pantallaTramites() {
+  const __v = est.vista; // si cambias de pantalla mientras carga, esta ya no se pinta
   const pid = est.proyecto.id;
   const [trs, docsR] = await Promise.all([
     q(sb.from('tramites_obra').select('*').eq('proyecto_id', pid).is('archivado_en', null)),
@@ -1263,7 +1281,7 @@ async function pantallaTramites() {
   const cuenta = (e) => lista.filter(([, t]) => estadoReal(t) === e).length + otros.filter((t) => estadoReal(t) === e).length;
   const porVencer = trs.filter((t) => t.estado === 'aprobado' && t.fecha_vencimiento && enDias(t.fecha_vencimiento) >= 0 && enDias(t.fecha_vencimiento) <= 30);
   const nuevoOtro = h('input', { placeholder: 'Nombre del trámite (ej. permiso de vecinos)' });
-  pintar('Permisos y licencias', est.proyecto.nombre,
+  pintarSi(__v, 'Permisos y licencias', est.proyecto.nombre,
     h('div', { class: 'kpis' },
       h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Aprobados'), h('div', { class: 'v verde' }, String(cuenta('aprobado')))),
       h('div', { class: 'kpi' }, h('div', { class: 't' }, 'En trámite'), h('div', { class: 'v' }, String(cuenta('en_tramite')))),
@@ -1287,6 +1305,7 @@ const compraNueva = () => ({ id: uuid(), fecha: hoy(), proveedor_nombre: '', pre
   lineas: [{ descripcion: '', cantidad: '', unidad: '', precio_unitario: '', es_material: true, local_id: '' }] });
 
 async function pantallaCompra() {
+  const __v = est.vista; // si cambias de pantalla mientras carga, esta ya no se pinta
   const f = guardado.get('borrador_compra') || compraNueva();
   if (!f.caja_id && est.cajas[0]) f.caja_id = est.cajas[0].id;
   const proveedores = await q(sb.from('proveedores').select('nombre').eq('empresa_id', est.empresa.id).is('archivado_en', null).order('nombre'));
@@ -1407,12 +1426,13 @@ async function pantallaCompra() {
     };
     if (est.dictar) { est.dictar = false; setTimeout(() => boton.click(), 50); }
   } else if (est.dictar) { est.dictar = false; avisar('Este navegador no permite dictar. Usa Chrome.'); }
-  pintar('Compra / ticket', est.proyecto.nombre, caja);
+  pintarSi(__v, 'Compra / ticket', est.proyecto.nombre, caja);
   dibujar();
 }
 
 // ───────── Materiales ─────────
 async function pantallaMateriales() {
+  const __v = est.vista; // si cambias de pantalla mientras carga, esta ya no se pinta
   const [ex, mats] = await Promise.all([
     q(sb.from('v_existencias').select('*').eq('proyecto_id', est.proyecto.id)),
     q(sb.from('materiales').select('id,nombre,unidad').eq('empresa_id', est.empresa.id)),
@@ -1440,7 +1460,7 @@ async function pantallaMateriales() {
       msg));
     detalle.scrollIntoView({ behavior: 'smooth' });
   }
-  pintar('Materiales', est.proyecto.nombre,
+  pintarSi(__v, 'Materiales', est.proyecto.nombre,
     filas.length ? h('div', { class: 'c', style: 'overflow-x:auto' }, h('table', {},
       h('thead', {}, h('tr', {}, h('th', {}, 'Material'), h('th', {}, 'Local'), h('th', { class: 'n' }, 'Comprado'), h('th', { class: 'n' }, 'Recibido'), h('th', { class: 'n' }, 'Usado'), h('th', { class: 'n' }, 'Queda'))),
       h('tbody', {}, filas.map((r) => { const m = mat[r.material_id] || {}; return h('tr', { onclick: () => acciones(r), style: 'cursor:pointer' },
@@ -1453,6 +1473,7 @@ async function pantallaMateriales() {
 
 // ───────── Cajas ─────────
 async function pantallaCajas() {
+  const __v = est.vista; // si cambias de pantalla mientras carga, esta ya no se pinta
   const saldos = await q(sb.from('v_cajas_saldo').select('*').eq('empresa_id', est.empresa.id));
   const msg = h('p', { class: 'error' });
   const selCaja = () => h('select', {}, est.cajas.map((c) => h('option', { value: c.id }, c.nombre)));
@@ -1465,7 +1486,7 @@ async function pantallaCajas() {
     msg.textContent = ''; ev.target.disabled = true;
     try { await fn(); avisar('Guardado'); await cargarContexto(); pantallaCajas(); } catch (e) { msg.textContent = mensaje(e); ev.target.disabled = false; }
   };
-  pintar('Cajas', est.empresa.nombre,
+  pintarSi(__v, 'Cajas', est.empresa.nombre,
     h('div', { class: 'c' }, saldos.map((c) => h('div', { class: 'row', style: 'padding:6px 0' },
       h('span', {}, c.nombre, h('div', { class: 'mu' }, c.tipo === 'chica' ? 'Por comprobar' : c.tipo === 'banco' ? 'Banco' : 'Caja grande')), dinero(c.saldo, 'b'))),
       null),
@@ -1491,6 +1512,7 @@ async function pantallaCajas() {
 
 // ───────── Proyectos ─────────
 async function pantallaProyectos() {
+  const __v = est.vista; // si cambias de pantalla mientras carga, esta ya no se pinta
   const proys = await q(sb.from('proyectos').select('*').eq('empresa_id', est.empresa.id).is('archivado_en', null).order('creado_en'));
   const msg = h('p', { class: 'error' });
   const hacer = (fn) => async (ev) => {
@@ -1499,7 +1521,7 @@ async function pantallaProyectos() {
   };
   const nombre = h('input', { placeholder: 'Ej. Plaza Cerro del Tesoro' }), ubic = h('input', { placeholder: 'Ubicación (opcional)' }),
     m2n = h('input', { type: 'number', step: 'any', inputmode: 'decimal', placeholder: 'm² de construcción' });
-  pintar(selectorProyectos('Proyectos'), est.empresa.nombre,
+  pintarSi(__v, selectorProyectos('Proyectos'), est.empresa.nombre,
     proys.filter((p) => p.id === est.proyecto.id).map((p) => {
       const dirP = campoDireccion(p.ubicacion, p.latitud, p.longitud);
       const nom = vaciarAlTocar(h('input', { value: p.nombre, placeholder: p.nombre })), m2 = h('input', { type: 'number', step: 'any', inputmode: 'decimal', value: p.m2_construccion ?? '', placeholder: 'm² de construcción' });
@@ -1601,12 +1623,13 @@ function campoDireccion(valor, lat, lng) {
 
 // ───────── Nuevo proyecto (solo el alta: nombre, m², dirección) ─────────
 async function pantallaNuevoProyecto() {
+  const __v = est.vista; // si cambias de pantalla mientras carga, esta ya no se pinta
   const msg = h('p', { class: 'error' });
   const dir = campoDireccion('');
   const nombre = h('input', { placeholder: 'Ej. Casa Juárez, Locales Centro' }),
     m2n = h('input', { type: 'number', step: 'any', inputmode: 'decimal', placeholder: 'm² de construcción (opcional)' });
   const tipo = h('select', {}, ['Casa habitación', 'Locales comerciales', 'Departamentos', 'Remodelación', 'Bodega o nave', 'Oficinas', 'Otro'].map((t) => h('option', { value: t }, t)));
-  pintar('Nuevo proyecto', est.empresa.nombre,
+  pintarSi(__v, 'Nuevo proyecto', est.empresa.nombre,
     h('div', { class: 'c', style: 'display:grid;gap:10px' },
       h('label', {}, 'Nombre del proyecto u obra', nombre), h('div', { class: 'b', style: 'font-weight:400;color:var(--mu);font-size:14px' }, 'Dirección'), dir.nodo, h('label', {}, 'Tipo de obra', tipo), h('label', {}, 'm² de construcción', m2n),
       h('button', { class: 'btn', onclick: async (ev) => {
