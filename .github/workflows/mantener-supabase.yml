@@ -1,9 +1,9 @@
-# Robot: le "toca la puerta" a Supabase cada día para que el proyecto gratuito no se pause por inactividad.
+# Robot: le "toca la puerta" a Supabase cada 3 días para que el proyecto gratuito no se pause por inactividad.
 # Usa solo la clave pública de la app (la misma que ya está en app.js); no necesita secretos.
 name: Mantener Supabase activo
 on:
   schedule:
-    - cron: '17 15 * * *'   # todos los días 15:17 UTC (09:17 hora de Guadalajara)
+    - cron: '17 15 */3 * *'   # cada 3 días a las 15:17 UTC (09:17 en Guadalajara); Supabase se pausa tras 7 días sin uso
   workflow_dispatch: {}
 jobs:
   ping:
