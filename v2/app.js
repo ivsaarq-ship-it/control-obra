@@ -5,8 +5,15 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v28'; // súbela junto con CACHE en sw.js
+const VERSION = 'v29'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
+// Campo que se vacía al tocarlo (para escribir de nuevo sin borrar); si se deja vacío, regresa lo que tenía.
+function vaciarAlTocar(inp) {
+  let antes = '';
+  inp.addEventListener('focus', () => { antes = inp.value; inp.value = ''; });
+  inp.addEventListener('blur', () => { if (!inp.value.trim()) inp.value = antes; });
+  return inp;
+}
 const $app = document.getElementById('app'), $nav = document.getElementById('nav');
 function h(tag, attrs, ...hijos) {
   const e = document.createElement(tag);
@@ -1415,7 +1422,7 @@ async function pantallaProyectos() {
     m2n = h('input', { type: 'number', step: 'any', inputmode: 'decimal', placeholder: 'm² de construcción' });
   pintar('Proyectos', est.empresa.nombre,
     proys.map((p) => {
-      const nom = h('input', { value: p.nombre }), m2 = h('input', { type: 'number', step: 'any', inputmode: 'decimal', value: p.m2_construccion ?? '', placeholder: 'm² de construcción' });
+      const nom = vaciarAlTocar(h('input', { value: p.nombre, placeholder: p.nombre })), m2 = h('input', { type: 'number', step: 'any', inputmode: 'decimal', value: p.m2_construccion ?? '', placeholder: 'm² de construcción' });
       return h('div', { class: 'c', style: 'display:grid;gap:8px' },
         h('div', { class: 'row' }, h('span', { class: 'b' }, p.nombre),
           p.id === est.proyecto.id ? h('span', { class: 'tag t1' }, 'Abierto') : h('button', { class: 'btn o2 chico', onclick: () => { guardado.set('proyecto', p.id); arrancar(); } }, 'Abrir')),
