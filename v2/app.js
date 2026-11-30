@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v57'; // súbela junto con CACHE en sw.js
+const VERSION = 'v58'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -533,17 +533,20 @@ async function datosUtilidad() {
 }
 const verUtilidad = () => guardado.get('verUtilidad') !== false;
 // Tira chica al pie de la franja azul de Inicio: % total, % de esta obra, utilidad general y el ojito para ocultarla.
-const ojoSvg = (abierto) => { const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('width', '20'); svg.setAttribute('height', '20');
-  svg.innerHTML = '<path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.6" fill="currentColor"/>' + (abierto ? '' : '<path d="M4 4l16 16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'); return svg; };
+// Ojo con pestañas: abierto (se ven las cifras) o cerrado (ocultas).
+const ojoSvg = (abierto) => { const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('viewBox', '0 0 32 24'); svg.setAttribute('width', '28'); svg.setAttribute('height', '21');
+  svg.innerHTML = abierto
+    ? '<g stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M16 5V1.5M9.5 6.5 7.5 3.5M22.5 6.5l2-3M4.5 9.5 2 7.5M27.5 9.5 30 7.5"/></g><path d="M3 15c3.5-5.5 8-8 13-8s9.5 2.5 13 8c-3.5 5.5-8 8-13 8S6.5 20.5 3 15z" fill="currentColor"/><circle cx="16" cy="15" r="5.2" fill="#fff"/><circle cx="16" cy="15" r="3.4" fill="currentColor"/><circle cx="17.4" cy="13.6" r="1.1" fill="#fff"/>'
+    : '<path d="M3 9c3.5 5 8 7.5 13 7.5S25.5 14 29 9" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><g stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M16 16.5V21M9.5 15l-2 3.5M22.5 15l2 3.5M5 12.5 2.5 15M27 12.5l2.5 2.5"/></g>';
+  return svg; };
 function tiraUtilidad(d) {
   const enc = document.getElementById('enc'); if (!enc || !d) return;
   const viejo = document.getElementById('utilidad-tira'); if (viejo) viejo.remove();
-  if (!verUtilidad()) { document.getElementById('enc').classList.remove('con-ut'); return; } // apagada: se vuelve a prender en Control → Utilidad
-  const visible = true, oculto = '•••';
+  const visible = verUtilidad(), oculto = ''; // ocultos: solo queda el recuadro, sin cifras ni barra (se guarda aunque cierres la app)
   // Barra: margen de utilidad (0–100 %). Verde si alcanza la utilidad planeada; roja si va por debajo.
   const tarjeta = (titulo, pct, pesos, metaPct, conBarra) => {
     const pv = h('b', {}, visible ? (pct == null ? '—' : '0%') : oculto), pz = pesos == null ? null : h('span', { class: 'ut-pesos' }, visible ? (pesos < 0 ? '−$' : '$') + Math.round(Math.abs(pesos)).toLocaleString('es-MX') : oculto);
-    const barra = conBarra ? h('i', { style: 'width:0' }) : null;
+    const barra = conBarra && visible ? h('i', { style: 'width:0' }) : null;
     if (barra) barra.className = pct != null && (metaPct == null ? pct > 0 : pct >= metaPct) ? 'bien' : 'mal';
     if (visible && pct != null) { const t0 = performance.now(), sub = (tt) => { const k = Math.min(1, (tt - t0) / 900); pv.textContent = Math.round(pct * k) + '%';
       if (barra) barra.style.width = Math.max(0, Math.min(100, pct * k)) + '%'; if (k < 1) requestAnimationFrame(sub); }; requestAnimationFrame(sub); }
@@ -555,7 +558,7 @@ function tiraUtilidad(d) {
     [
       tarjeta('Esta obra', o ? o.pct : null, o && o.venta > 0 ? o.utilidad : null, metaO, true),
       tarjeta('General', d.pctTotal, d.hayVenta ? d.utilTotal : null, metaT, true)],
-    h('button', { class: 'ojo-ut', 'aria-label': 'Apagar utilidad (se prende en Control → Utilidad)', onclick: (e) => { e.stopPropagation(); guardado.set('verUtilidad', false); tiraUtilidad(d); avisar('Utilidad apagada. Se prende en Control → Utilidad.'); } }, ojoSvg(true)));
+    h('button', { class: 'ojo-ut', 'aria-label': visible ? 'Ocultar cifras de utilidad' : 'Mostrar cifras de utilidad', onclick: (e) => { e.stopPropagation(); guardado.set('verUtilidad', !visible); tiraUtilidad(d); } }, ojoSvg(visible)));
   enc.classList.add('con-ut');
   $app.prepend(tira);
 }
@@ -591,8 +594,8 @@ async function pantallaUtilidad() {
   const d = await datosUtilidad(), visible = verUtilidad();
   const oc = (x) => (visible ? x : '•••');
   pintar('Utilidad', est.empresa.nombre,
-    h('div', { class: 'c row' }, h('span', {}, h('b', {}, 'Mostrar utilidad en Inicio'), h('div', { class: 'mu' }, visible ? 'Se ve arriba en Inicio' : 'Oculta para que nadie la vea')),
-      h('button', { class: 'btn ' + (visible ? 'o2' : '') + ' chico', onclick: () => { guardado.set('verUtilidad', !visible); pantallaUtilidad(); } }, visible ? 'Ocultar' : 'Mostrar')),
+    h('div', { class: 'c row' }, h('span', {}, h('b', {}, 'Cifras de utilidad en Inicio'), h('div', { class: 'mu' }, visible ? 'Se ven arriba en Inicio' : 'Ocultas: solo se ve el recuadro')),
+      h('button', { class: 'btn ' + (visible ? 'o2' : '') + ' chico', onclick: () => { guardado.set('verUtilidad', !visible); pantallaUtilidad(); } }, visible ? 'Desactivar' : 'Activar')),
     h('div', { class: 'kpis' },
       h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Utilidad total'), h('div', { class: 'v' }, oc(d.pctTotal == null ? '—' : Math.round(d.pctTotal) + '%'))),
       h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Esta obra'), h('div', { class: 'v' }, oc(d.obra && d.obra.pct != null ? Math.round(d.obra.pct) + '%' : '—'))),

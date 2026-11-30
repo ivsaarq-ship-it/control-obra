@@ -446,12 +446,13 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
   ok(tu.includes('General36%$10,800'), 'utilidad: $30,000 venta − $19,200 gastado (compras + mano de obra + proveedor) = 36% y $10,800');
   await cap(p, 'utilidad_tira');
   await p.click('.ojo-ut'); await p.waitForTimeout(100);
-  ok(!(await p.isVisible('#utilidad-tira')), 'utilidad: el ojito la apaga y ya no aparece');
-  await p.click('nav >> text=Corte'); await p.click('nav >> text=Inicio'); await p.waitForSelector('#app >> text=Calendario de obra'); await p.waitForTimeout(500);
-  ok(!(await p.isVisible('#utilidad-tira')), 'utilidad: apagada sigue sin aparecer en Inicio');
+  ok(await p.isVisible('#utilidad-tira') && !(await p.textContent('#utilidad-tira')).includes('%') && await p.locator('.ut-bar i').count() === 0, 'utilidad: el ojito oculta cifras y barra, queda el recuadro');
+  await p.click('nav >> text=Corte'); await p.click('nav >> text=Inicio'); await p.waitForSelector('#utilidad-tira'); await p.waitForTimeout(500);
+  ok(!(await p.textContent('#utilidad-tira')).includes('%'), 'utilidad: oculta sigue oculta al volver a Inicio');
+  await cap(p, 'utilidad_oculta');
   await p.click('summary:has-text("Control")'); await p.waitForTimeout(350); await p.click('.mod button:has-text("Utilidad")');
-  await p.waitForSelector('text=Mostrar utilidad en Inicio');
-  await p.click('.c.row button:has-text("Mostrar")'); await p.waitForSelector('.c.row button:has-text("Ocultar")');
+  await p.waitForSelector('text=Cifras de utilidad en Inicio');
+  await p.click('.c.row button:has-text("Activar")'); await p.waitForSelector('.c.row button:has-text("Desactivar")');
   ok(true, 'utilidad: se vuelve a prender desde Control → Utilidad');
   ok(await p.isVisible('.ut-obra .verde:has-text("$10,800.00 (36%)")') && !(await p.isVisible('#utilidad-tira')), 'utilidad: sección en Control por obra (y la tira solo en Inicio)');
   const uo = p.locator('.ut-obra').first();
