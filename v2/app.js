@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v48'; // súbela junto con CACHE en sw.js
+const VERSION = 'v49'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -525,7 +525,7 @@ async function datosUtilidad() {
   const suma = (xs, pid, k) => xs.filter((x) => x.proyecto_id === pid).reduce((a, x) => a + n(x[k]), 0);
   const filas = est.proyectos.map((p) => {
     const costo = suma(fins, p.id, 'comprometido') + suma(mo, p.id, 'pagado') + suma(prov, p.id, 'pagado'), venta = n(p.precio_venta);
-    return { id: p.id, nombre: p.nombre, venta, costo, utilidad: venta - costo, pct: venta > 0 ? (100 * (venta - costo)) / venta : null };
+    return { id: p.id, nombre: p.nombre, venta, costo, utilidad: venta - costo, pct: venta > 0 ? (100 * (venta - costo)) / venta : null, meta: p.utilidad_meta == null ? null : n(p.utilidad_meta) };
   });
   const conVenta = filas.filter((f) => f.venta > 0), ventaT = conVenta.reduce((a, f) => a + f.venta, 0), utilT = conVenta.reduce((a, f) => a + f.utilidad, 0);
   return { filas, obra: filas.find((f) => f.id === est.proyecto.id), pctTotal: ventaT > 0 ? (100 * utilT) / ventaT : null, utilTotal: utilT, hayVenta: conVenta.length > 0 };
@@ -546,9 +546,37 @@ function tiraUtilidad(d) {
       chip('Utilidad total', d.pctTotal == null ? (() => '—') : (x) => Math.round(x) + '%', d.pctTotal),
       chip(d.obra ? d.obra.nombre : 'Esta obra', d.obra && d.obra.pct != null ? (x) => Math.round(x) + '%' : () => '—', d.obra && d.obra.pct != null ? d.obra.pct : null),
       chip('General', (x) => (x < 0 ? '−' : '') + fmt(x), d.utilTotal)]
-      : h('span', { class: 'chip-ut', onclick: () => ir('proyectos') }, 'Utilidad: captura el precio de venta en Proyectos'),
+      : h('span', { class: 'chip-ut', onclick: () => ir('utilidad') }, 'Utilidad: toca aquí para capturarla'),
     ojo);
   enc.append(tira);
+}
+// Una obra: venta, utilidad planeada ($ ↔ %) editables; gastado y utilidad real se calculan.
+function filaUtilidad(f) {
+  const venta = h('input', { type: 'number', step: 'any', inputmode: 'decimal', placeholder: '$0', value: f.venta || '' });
+  const meta = h('input', { type: 'number', step: 'any', inputmode: 'decimal', placeholder: '$0', value: f.meta == null ? '' : f.meta });
+  const pct = h('input', { type: 'number', step: 'any', inputmode: 'decimal', placeholder: '0%', value: f.meta != null && f.venta > 0 ? Math.round((1000 * f.meta) / f.venta) / 10 : '' });
+  const real = h('b', {}), costoMax = h('span', { class: 'mu' });
+  const calc = () => { const v = n(venta.value), r = v - f.costo; real.textContent = v ? fmt(r) + (v > 0 ? ` (${Math.round((100 * r) / v)}%)` : '') : '—'; real.className = r >= 0 ? 'verde' : 'rojo';
+    costoMax.textContent = v && meta.value !== '' ? `Para lograrlo puedes gastar hasta ${fmt(v - n(meta.value))}` : ''; };
+  venta.oninput = () => { if (pct.value !== '') meta.value = Math.round(n(venta.value) * n(pct.value)) / 100; calc(); };
+  meta.oninput = () => { pct.value = n(venta.value) > 0 && meta.value !== '' ? Math.round((1000 * n(meta.value)) / n(venta.value)) / 10 : ''; calc(); };
+  pct.oninput = () => { meta.value = pct.value === '' ? '' : Math.round(n(venta.value) * n(pct.value)) / 100; calc(); };
+  calc();
+  const msg = h('p', { class: 'error' });
+  return h('div', { class: 'c ut-obra' }, h('b', {}, f.nombre),
+    h('div', { class: 'tres' }, h('label', {}, 'Venta', venta), h('label', {}, 'Utilidad planeada', meta), h('label', {}, '%', pct)),
+    h('div', { class: 'mov' }, h('span', {}, 'Gastado'), h('b', {}, fmt(f.costo))),
+    h('div', { class: 'mov' }, h('span', {}, 'Utilidad real hoy'), real), costoMax, msg,
+    h('button', { class: 'btn o2 chico', onclick: async (ev) => {
+      msg.textContent = ''; ev.target.disabled = true;
+      try {
+        const cambios = { precio_venta: n(venta.value) > 0 ? n(venta.value) : null, utilidad_meta: meta.value === '' ? null : n(meta.value) };
+        await q(sb.from('proyectos').update(cambios).eq('id', f.id));
+        const pr = est.proyectos.find((x) => x.id === f.id); if (pr) Object.assign(pr, cambios);
+        if (est.proyecto && est.proyecto.id === f.id) Object.assign(est.proyecto, cambios);
+        avisar('Guardado'); pantallaUtilidad();
+      } catch (e) { msg.textContent = mensaje(e); ev.target.disabled = false; }
+    } }, 'Guardar'));
 }
 async function pantallaUtilidad() {
   const d = await datosUtilidad(), visible = verUtilidad();
@@ -560,11 +588,8 @@ async function pantallaUtilidad() {
       h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Utilidad total'), h('div', { class: 'v' }, oc(d.pctTotal == null ? '—' : Math.round(d.pctTotal) + '%'))),
       h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Esta obra'), h('div', { class: 'v' }, oc(d.obra && d.obra.pct != null ? Math.round(d.obra.pct) + '%' : '—'))),
       h('div', { class: 'kpi' }, h('div', { class: 't' }, 'General'), h('div', { class: 'v' }, oc(fmt(d.utilTotal))))),
-    h('div', { class: 'c', style: 'overflow-x:auto' }, h('table', {},
-      h('thead', {}, h('tr', {}, h('th', {}, 'Obra'), ['Venta', 'Gastado', 'Utilidad', '%'].map((x) => h('th', { class: 'n' }, x)))),
-      h('tbody', {}, d.filas.map((f) => h('tr', {}, h('td', {}, f.nombre), h('td', { class: 'n' }, f.venta ? fmt(f.venta) : '—'), h('td', { class: 'n' }, fmt(f.costo)),
-        h('td', { class: 'n' }, oc(f.venta ? fmt(f.utilidad) : '—')), h('td', { class: 'n' }, oc(f.pct == null ? '—' : Math.round(f.pct) + '%'))))))),
-    h('p', { class: 'mu' }, 'Gastado = compras + mano de obra pagada + pagos a proveedores. El precio de venta se captura en Proyectos.'));
+    d.filas.map(filaUtilidad),
+    h('p', { class: 'mu' }, 'Escribe la venta y la utilidad que planeas ($ o %); se calculan entre sí. Gastado = compras + mano de obra pagada + pagos a proveedores.'));
 }
 
 // ───────── Leer el presupuesto de un proveedor (Excel o PDF) y proponerlo para aprobar ─────────

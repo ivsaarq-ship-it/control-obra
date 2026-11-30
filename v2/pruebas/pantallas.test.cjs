@@ -449,7 +449,12 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
   await p.click('.ojo-ut');
   await p.click('summary:has-text("Control")'); await p.waitForTimeout(350); await p.click('.mod button:has-text("Utilidad")');
   await p.waitForSelector('text=Mostrar utilidad en Inicio');
-  ok(await p.isVisible('td:has-text("36%")') && !(await p.isVisible('#utilidad-tira')), 'utilidad: sección en Control con tabla por obra (y la tira solo en Inicio)');
+  ok(await p.isVisible('.ut-obra .verde:has-text("$10,800.00 (36%)")') && !(await p.isVisible('#utilidad-tira')), 'utilidad: sección en Control por obra (y la tira solo en Inicio)');
+  const uo = p.locator('.ut-obra').first();
+  await uo.locator('.tres input').nth(2).fill('20'); await p.waitForTimeout(100);
+  ok(await uo.locator('.tres input').nth(1).inputValue() === '6000' && await p.isVisible('text=Para lograrlo puedes gastar hasta $24,000.00'), 'utilidad: 20% de $30,000 = $6,000 planeados; gasto máximo $24,000');
+  await uo.locator('button:has-text("Guardar")').click(); await p.waitForTimeout(400);
+  ok(await p.evaluate(() => window.__llamadas.some((x) => x[0] === 'update' && x[1] === 'proyectos' && x[2].utilidad_meta === 6000 && x[2].precio_venta === 30000)), 'utilidad: guarda venta y utilidad planeada');
 
   // 6g. Reporte en PDF.
   await p.evaluate(() => { window.print = () => { window.__impreso = true; }; });
