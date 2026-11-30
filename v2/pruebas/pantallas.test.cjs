@@ -136,7 +136,8 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   await p.waitForSelector('text=Requiere tu atención');
   ok(await p.isVisible('#app >> text=Calendario de obra'), 'atrás regresa a Inicio en vez de salir de la app');
 
-  await p.selectOption('#titulo select', '+');
+  ok(await p.locator('#titulo select').count() === 0, 'inicio: el proyecto se elige con el menú de la app, no el del teléfono');
+  await p.click('.sel-proy'); await p.click('.menu-proy .nuevo');
   await p.waitForSelector('text=Nuevo proyecto u obra');
   ok(await p.isVisible('text=Guardar cambios'), 'proyectos: se ve la lista con m² editables');
   await p.click('nav >> text=Inicio');
@@ -171,7 +172,7 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
     window.__db.materiales.push({ id: 'm1', empresa_id: e.id, nombre: 'Cemento', unidad: 'bulto' });
     window.__db.v_existencias.push({ proyecto_id: pr.id, local_id: l1.id, material_id: 'm1', comprado: 10, recibido_neto: 10, consumido: 0, merma: 0, existencia: 10 });
   });
-  await p.click('summary:has-text("Control")'); await p.click('.mod button:has-text("Materiales y compras")');
+  await p.click('summary:has-text("Control")'); await p.waitForTimeout(350); await p.click('.mod button:has-text("Materiales y compras")');
   await p.waitForSelector('td:has-text("Cemento")');
   await p.click('td:has-text("Cemento")');
   await p.fill('input[placeholder="Cantidad"]', '3');
@@ -295,7 +296,7 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
   // 6e. Tareas e incidencias.
   await p.evaluate(() => { window.__db.tareas_obra.push({ id: 't1', proyecto_id: window.__db.proyectos[0].id, tipo: 'incidencia', titulo: 'Fuga en baño', responsable: 'Plomero',
     prioridad: 'alta', estado: 'pendiente', fecha_limite: '2020-01-01', archivado_en: null }); });
-  await p.click('nav >> text=Inicio'); await p.click('summary:has-text("Planeación")'); await p.click('.mod button:has-text("Asignación de tareas")');
+  await p.click('nav >> text=Inicio'); await p.click('summary:has-text("Planeación")'); await p.waitForTimeout(350); await p.click('.mod button:has-text("Asignación de tareas")');
   await p.waitForSelector('text=Fuga en baño');
   await cap(p, 'tareas');
   ok(await p.isVisible('text=VENCIDA') && (await p.textContent('.kpis')).includes('1'), 'tareas: incidencia vencida y de alta prioridad se marca');
@@ -310,7 +311,7 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
     window.__db.planos_obra.push({ id: 'pl2', proyecto_id: pr.id, nombre: 'Planta arquitectónica', disciplina: 'arquitectonico', version: 2, ruta: 'e/p/2.pdf', notas: 'se movió el baño', fecha: '2026-11-20' },
       { id: 'pl1', proyecto_id: pr.id, nombre: 'Planta arquitectónica', disciplina: 'arquitectonico', version: 1, ruta: 'e/p/1.pdf', fecha: '2026-11-01' }); });
   await p.evaluate(() => { window.open = (u) => { window.__abierto = u; }; });
-  await p.click('nav >> text=Inicio'); await p.click('summary:has-text("Documentación")'); await p.click('.mod button:has-text("Control de versiones")');
+  await p.click('nav >> text=Inicio'); await p.click('summary:has-text("Documentación")'); await p.waitForTimeout(350); await p.click('.mod button:has-text("Control de versiones")');
   await p.waitForSelector('text=Planta arquitectónica');
   await cap(p, 'planos');
   ok(await p.locator('summary:has-text("Planta arquitectónica")').count() === 1 && await p.isVisible('text=v2 · 20/11 · se movió el baño'), 'planos: solo se ve la versión vigente (v2) con qué cambió');
@@ -356,7 +357,7 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
     fecha_vencimiento: new Date(Date.now() + 10 * 864e5).toLocaleDateString('en-CA'), archivado_en: null }); });
   await p.click('nav >> text=Corte'); await p.click('nav >> text=Inicio'); await p.waitForSelector('#app >> text=Calendario de obra');
   ok(await p.isVisible('text=Licencia de construcción por vencer'), 'inicio: avisa licencia por vencer');
-  await p.click('summary:has-text("Documentación")'); await p.click('.mod button:has-text("Permisos y licencias")');
+  await p.click('summary:has-text("Documentación")'); await p.waitForTimeout(350); await p.click('.mod button:has-text("Permisos y licencias")');
   await p.waitForSelector('summary:has-text("CFE provisional de obra")');
   await cap(p, 'permisos');
   ok(await p.isVisible('summary:has-text("Sindicato")') && await p.isVisible('summary:has-text("IMSS")') && await p.isVisible('text=Folio LC-123 · vence en 10 día(s)'), 'permisos: lista de trámites (CFE, agua, sindicato, IMSS...) con folio y vencimiento');
@@ -385,9 +386,14 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
   const dia = new Date().getDay();
   if ([4, 5, 6].includes(dia)) ok(await p.isVisible('text=Para el sábado necesitas $1,125.00 para las rayas'), 'personal: jueves a sábado avisa cuánto sacar para rayas');
 
+  // 6i. Nombre de la empresa editable en Inicio.
+  await p.click('nav >> text=Inicio'); await p.waitForSelector('#sub.editable');
+  await p.click('#sub'); await p.fill('#sub input', 'Constructora Pérez'); await p.press('#sub input', 'Enter'); await p.waitForTimeout(300);
+  ok(await p.evaluate(() => window.__llamadas.some((x) => x[0] === 'update' && x[1] === 'empresas' && x[2].nombre === 'Constructora Pérez')) && (await p.textContent('#sub')).includes('Constructora Pérez'), 'inicio: el nombre de la empresa se cambia tocándolo');
+
   // 6g. Reporte en PDF.
   await p.evaluate(() => { window.print = () => { window.__impreso = true; }; });
-  await p.click('nav >> text=Inicio'); await p.click('summary:has-text("Comunicación")'); await p.click('.mod button:has-text("Reporte en PDF")');
+  await p.click('nav >> text=Inicio'); await p.click('summary:has-text("Comunicación")'); await p.waitForTimeout(350); await p.click('.mod button:has-text("Reporte en PDF")');
   await p.waitForSelector('text=Avance por concepto');
   await cap(p, 'reporte');
   ok(await p.isVisible('text=Avance real') && await p.isVisible('text=Pendientes abiertos') && await p.isVisible('text=Concreto'), 'reporte: resumen, avance por concepto y pendientes');

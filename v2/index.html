@@ -22,7 +22,17 @@ svg.i { width:22px; height:22px; stroke:currentColor; fill:none; stroke-width:1.
 #enc { background:linear-gradient(135deg,var(--azul),var(--azul2)); color:#fff; padding:16px 16px 50px; position:relative; isolation:isolate; overflow:hidden; }
 /* Inicio: encabezado limpio (texto oscuro, selector sin caja) y tarjetas debajo de la franja azul */
 #enc.inicio { padding-bottom:18px; } #enc.inicio + main { margin-top:14px; }
-#enc.inicio .emp { font-size:17px; font-weight:800; color:#0b1622; opacity:1; }
+#enc.inicio .emp { font-size:20px; font-weight:900; color:#0b2a4a; opacity:1; text-align:center; -webkit-text-stroke:3px #fff; paint-order:stroke fill; letter-spacing:.01em; }
+#enc.inicio .emp { -webkit-box-reflect:below -4px linear-gradient(transparent 52%, rgba(255,255,255,.35)); margin-bottom:10px; text-shadow:0 3px 6px rgba(0,0,0,.25); }
+#enc .sel-proy { display:inline-flex; gap:10px; align-items:center; background:#fff; color:#0b1622; border:0; border-radius:12px; padding:9px 14px; font:800 17px system-ui; margin-top:12px; box-shadow:0 2px 8px #0002; cursor:pointer; max-width:100%; }
+#enc .sel-proy .flecha { font-size:20px; line-height:1; margin-top:-6px; }
+.menu-proy { position:fixed; z-index:30; min-width:260px; max-width:calc(100vw - 24px); background:var(--tarjeta); border-radius:14px; box-shadow:0 12px 32px #0005; overflow:hidden; display:grid; }
+.menu-proy[hidden] { display:none; }
+.menu-proy button { display:flex; justify-content:space-between; gap:10px; text-align:left; border:0; border-bottom:1px solid var(--borde); background:none; padding:14px 16px; font:600 16px system-ui; color:var(--texto); cursor:pointer; }
+.menu-proy button.on { color:var(--azul); font-weight:800; } .menu-proy .nuevo { color:var(--nar); font-weight:800; border-bottom:0; }
+#enc.inicio .emp.editable { cursor:pointer; } #enc.inicio .emp .lapiz { font-size:14px; -webkit-text-stroke:0; color:#fff; }
+#enc.inicio .emp-edit { width:100%; max-width:420px; text-align:center; font:900 18px system-ui; color:#0b2a4a; padding:6px 8px; border-radius:8px; border:2px solid #fff; }
+#enc.inicio select { margin-bottom:4px; }
 #enc.inicio select { margin-top:14px; width:auto; max-width:100%; padding:4px 30px 4px 0; background:transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9'%3E%3Cpath d='M1 1l6 6 6-6' fill='none' stroke='%230b1622' stroke-width='2.4'/%3E%3C/svg%3E") no-repeat right 4px center;
   -webkit-appearance:none; appearance:none; field-sizing:content; border:0; font:800 18px system-ui; color:#0b1622; }
 #enc.inicio select option { color:#1d2733; }
