@@ -226,6 +226,16 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
   await p.waitForTimeout(300);
   const pg = await p.evaluate(() => window.__llamadas.find((x) => x[1] === 'pagos_mano_obra'));
   ok(pg && pg[2][0].contrato_id === 'k1' && pg[2][0].monto === 2000 && pg[2][0].tipo === 'abono' && pg[2][0].caja_id, 'pagos: abono de $2,000 desde caja');
+  // Finiquito: pide confirmar con saldos; cancelar no registra nada ni cierra el contrato.
+  await p.waitForTimeout(500);
+  if (!(await p.locator('.per[open] input[placeholder="Monto"]').count())) await p.click('summary:has-text("Juan Pérez")');
+  await p.locator('.per[open] select:has(option[value="finiquito"])').first().selectOption('finiquito');
+  await p.locator('.per[open] input[placeholder="Monto"]').fill('1000');
+  const antes = await p.evaluate(() => window.__llamadas.length);
+  await p.locator('.per[open] button:has-text("Registrar")').click(); await p.waitForSelector('[role=dialog]:has-text("Confirmar finiquito")');
+  ok(await p.isVisible('[role=dialog] >> text=Quedaría pendiente') && await p.isVisible('[role=dialog] >> text=Juan Pérez'), 'finiquito: muestra trabajador, proyecto y lo que quedaría pendiente');
+  await p.click('[role=dialog] button:has-text("Cancelar")'); await p.waitForTimeout(300);
+  ok(await p.evaluate((n0) => !window.__llamadas.slice(n0).some((x) => x[1] === 'pagos_mano_obra' || x[1] === 'contratos_mano_obra'), antes), 'finiquito: cancelar no registra pago ni cierra el contrato');
   await p.click('summary:has-text("Agregar persona")');
   await p.fill('input[placeholder="Nombre"]', 'Pedro López');
   await p.fill('input[placeholder="Monto contratado (total)"]', '8000');
@@ -297,6 +307,9 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
   await cap(p, 'generadores');
   ok(await p.isVisible('td:has-text("Eje A y B")') && await p.isVisible('text=material $231.00 · mano de obra $90.00'), 'generadores: se ven medidas y desglose del precio unitario');
   await p.fill('input[placeholder^="Eje o tramo"]', 'Eje 1');
+  await p.fill('.medidas input[placeholder="Largo"]', '0'); await p.fill('.medidas input[placeholder="Alto"]', '2.5');
+  await p.click('button:has-text("+ Agregar medida")'); await p.waitForSelector('text=Una medida en 0 deja la cantidad en 0');
+  ok(true, 'generadores: una medida en 0 se rechaza con aviso');
   await p.fill('.medidas input[placeholder="Largo"]', '3'); await p.fill('.medidas input[placeholder="Alto"]', '2.5');
   await p.click('button:has-text("+ Agregar medida")');
   await p.waitForTimeout(300);
@@ -383,7 +396,10 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
   const fichaR = p.locator('details[open]:has(> summary:has-text("Herrería Ruiz"))');
   await fichaR.locator('.tres input').nth(1).fill('12000'); await p.waitForTimeout(100);
   ok(await fichaR.locator('.saldo-caja b.rojo:has-text("$6,000.00")').isVisible(), 'proveedor: saldo automático al escribir el anticipo (20,000 − 12,000 − 2,000)');
-  await fichaR.locator('button:has-text("Guardar")').first().click(); await p.waitForTimeout(400);
+  await fichaR.locator('button:has-text("Guardar")').first().click(); await p.waitForSelector('[role=dialog]:has-text("Confirmar anticipo")');
+  ok(await p.isVisible('[role=dialog] >> text=Importe') && await p.isVisible('[role=dialog] >> text=Herrería Ruiz'), 'anticipo: pide confirmar con proyecto, proveedor e importe');
+  { const sel = p.locator('[role=dialog] select'), no = await sel.locator('option').count(); await sel.selectOption({ index: no > 1 ? 1 : 0 }); }
+  await p.click('[role=dialog] button:has-text("Confirmar")'); await p.waitForTimeout(400);
   ok(await p.evaluate(() => window.__llamadas.some((x) => x[0] === 'insert' && x[1] === 'pagos' && x[2][0].referencia === 'anticipo' && x[2][0].monto === 4000 && x[2][0].contrato_proveedor_id === 'kh')), 'proveedor: subir el anticipo de 8,000 a 12,000 registra 4,000 más');
   if (!(await p.evaluate(() => document.querySelector('.proveedores').open))) await p.click('.proveedores > summary');
   if (!(await p.evaluate(() => [...document.querySelectorAll('.giros > .per')].some((d) => d.open && d.textContent.includes('Herrería Ruiz'))))) await p.click('.giros summary:has-text("Herrería")');

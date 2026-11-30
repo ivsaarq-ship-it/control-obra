@@ -48,6 +48,21 @@ function mensaje(e) {
   return m;
 }
 async function q(p) { const { data, error } = await p; if (error) throw error; return data; }
+// Cuadro de confirmación: muestra los datos de la operación y, si se pide, obliga a elegir la caja. Devuelve la caja elegida (o true) o null si cancelan.
+function dialogoOperacion(titulo, lineas, { conCaja = true } = {}) {
+  return new Promise((ok) => {
+    if (conCaja && !est.cajas.length) { avisar('Primero crea una caja.'); return ok(null); }
+    const sel = conCaja ? h('select', {}, est.cajas.length > 1 ? h('option', { value: '' }, '— Elige la caja —') : null, est.cajas.map((c) => h('option', { value: c.id }, c.nombre))) : null;
+    const msg = h('p', { class: 'error' }), velo = h('div', { class: 'velo', style: 'z-index:60' });
+    const cerrar = (v) => { panel.remove(); velo.remove(); ok(v); };
+    const panel = h('div', { class: 'mapa-panel', role: 'dialog', 'aria-label': titulo, style: 'grid-template-rows:auto;align-content:start;overflow:auto;bottom:auto;z-index:61' },
+      h('b', {}, titulo), lineas.map((x) => h('div', { class: 'mov' }, h('span', { class: 'mu' }, x[0]), h('b', {}, x[1]))),
+      conCaja ? h('label', {}, '¿De qué caja sale?', sel) : null, msg,
+      h('div', { class: 'grid2' }, h('button', { class: 'btn o2', onclick: () => cerrar(null) }, 'Cancelar'),
+        h('button', { class: 'btn', onclick: () => { if (conCaja && !sel.value) { msg.textContent = 'Elige la caja.'; return; } cerrar(conCaja ? sel.value : true); } }, 'Confirmar')));
+    document.body.append(velo, panel);
+  });
+}
 function avisar(txt) {
   const a = h('div', { class: 'aviso', style: 'position:fixed;left:16px;right:16px;bottom:80px;z-index:9' }, txt);
   document.body.append(a); setTimeout(() => a.remove(), 3500);
@@ -142,11 +157,15 @@ async function ejecutarVoz(texto) {
     const mm = t.replace(/(\d)[,.](\d{3})/g, '$1$2').match(/(\d+(?:\.\d+)?)\s*(mil)?/);
     if (/\b(sumale|suma|abona|abonale|pagale|paga|registra|agregale|dale|dale)\b/.test(t) && mm) {
       const monto = Number(mm[1]) * (mm[2] ? 1000 : 1);
-      if (!window.confirm(`¿Registrar abono de ${fmt(monto)} a ${prov.nombre}?`)) return avisar('No se registró nada.');
+      const llaveVoz = `abono|${est.proyecto.id}|${prov.id}|${monto}`;
+      if (est.ultimaVoz === llaveVoz && Date.now() - est.ultimaVozT < 20000) return avisar('Ese abono ya se registró hace un momento.');
+      const cajaVoz = await dialogoOperacion('Confirmar abono por voz', [['Proyecto', est.proyecto.nombre], ['Proveedor', prov.nombre], ['Concepto', 'Abono'], ['Importe', fmt(monto)]]);
+      if (!cajaVoz) return avisar('No se registró nada.');
       const ks = await q(sb.from('contratos_proveedor').select('id').eq('proyecto_id', est.proyecto.id).eq('proveedor_id', prov.id).is('archivado_en', null)).catch(() => []);
       let kid = ks[0] && ks[0].id;
       if (!kid) { kid = uuid(); await q(sb.from('contratos_proveedor').insert({ id: kid, empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, proveedor_id: prov.id })); }
-      await q(sb.from('pagos').insert({ id: uuid(), empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, monto, metodo: 'efectivo', caja_id: (est.cajas[0] || {}).id || null, contrato_proveedor_id: kid, referencia: 'abono' }));
+      await q(sb.from('pagos').insert({ id: uuid(), empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, monto, metodo: 'efectivo', caja_id: cajaVoz, contrato_proveedor_id: kid, referencia: 'abono' }));
+      est.ultimaVoz = llaveVoz; est.ultimaVozT = Date.now();
       hablar(`Listo, abono de ${monto} pesos a ${prov.nombre}.`);
     } else hablar(`Listo, ${prov.nombre}.`);
     est.provAbierto = true; est.abrirProv = prov.id; return ir('inicio');
@@ -334,13 +353,20 @@ function tarjetaProveedores(provs, contratos = []) {
     const guardarTodo = guardar(async () => {
       const ex = extras.slice(); if (exCampo.value.trim()) ex.push({ campo: exCampo.value.trim(), valor: exValor.value.trim() });
       const datos = { presupuesto: n(pres.value), clave: clave.value.trim() || null, extras: ex };
+      const difA = n(antic.value) - (k ? n(k.anticipo) : 0);
+      if (difA < 0) throw new Error('Para bajar el anticipo, cancela ese pago en Pagos → Proveedores.');
+      let cajaAnt = null;
+      if (difA > 0) {
+        cajaAnt = await dialogoOperacion('Confirmar anticipo', [['Proyecto', est.proyecto.nombre], ['Proveedor', pv.nombre], ['Concepto', 'Anticipo'], ['Importe', fmt(difA)]]);
+        if (!cajaAnt) throw new Error('No se guardó nada: elige la caja del anticipo.');
+      }
       let kid = k && k.contrato_id;
       if (kid) await q(sb.from('contratos_proveedor').update(datos).eq('id', kid));
       else { kid = uuid(); await q(sb.from('contratos_proveedor').insert({ id: kid, empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, proveedor_id: pv.id, ...datos })); }
       const dif = n(antic.value) - (k ? n(k.anticipo) : 0);
       if (dif < 0) throw new Error('Para bajar el anticipo, cancela ese pago en Pagos → Proveedores.');
       if (dif > 0) await q(sb.from('pagos').insert({ id: uuid(), empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, monto: dif, metodo: 'efectivo',
-        caja_id: (est.cajas[0] || {}).id || null, contrato_proveedor_id: kid, referencia: 'anticipo' }));
+        caja_id: cajaAnt, contrato_proveedor_id: kid, referencia: 'anticipo' }));
     });
     const subirArchivo = guardar(async () => {
       const f = arch.archivo(); if (!f) throw new Error('Elige el PDF o Excel de su presupuesto.');
@@ -452,8 +478,9 @@ function tarjetaPersonal(datos) {
     return id;
   };
   const pagar = (t) => hacer(async () => {
-    if (!est.cajas[0]) throw new Error('Primero crea una caja.');
-    await q(sb.from('pagos_mano_obra').insert({ id: uuid(), empresa_id: est.empresa.id, contrato_id: await contratoDe(t), caja_id: est.cajas[0].id, tipo: 'raya', monto: t.falta, fecha: hoy() }));
+    const cajaR = await dialogoOperacion('Confirmar pago de raya', [['Proyecto', est.proyecto.nombre], ['Trabajador', t.nombre], ['Concepto', 'Raya de la semana'], ['Importe', fmt(t.falta)]]);
+    if (!cajaR) throw new Error('No se registró nada.');
+    await q(sb.from('pagos_mano_obra').insert({ id: uuid(), empresa_id: est.empresa.id, contrato_id: await contratoDe(t), caja_id: cajaR, tipo: 'raya', monto: t.falta, fecha: hoy() }));
   });
   const nom = h('input', { placeholder: 'Nombre' }), ofi = h('input', { placeholder: 'Oficio (peón, albañil…)' }), sueldo = h('input', { type: 'number', step: 'any', inputmode: 'decimal', placeholder: 'Sueldo por día $' });
   const pQuien = h('select', {}), pMonto = h('input', { type: 'number', step: 'any', inputmode: 'decimal', placeholder: 'Monto' });
@@ -488,8 +515,9 @@ function tarjetaPersonal(datos) {
         filas.length ? h('details', { class: 'per' }, h('summary', {}, h('b', { style: 'color:var(--nar)' }, '+ Préstamo o adelanto')),
           h('div', { class: 'det' }, h('div', { class: 'grid2' }, pQuien, pMonto), h('button', { class: 'btn', onclick: hacer(async () => {
             if (!(n(pMonto.value) > 0)) throw new Error('Escribe el monto.');
-            if (!est.cajas[0]) throw new Error('Primero crea una caja.');
-            await q(sb.from('prestamos').insert({ empresa_id: est.empresa.id, trabajador_id: pQuien.value, proyecto_id: est.proyecto.id, caja_id: est.cajas[0].id, tipo: 'prestamo', monto: n(pMonto.value) }));
+            const cajaP = await dialogoOperacion('Confirmar préstamo', [['Proyecto', est.proyecto.nombre], ['Trabajador', (pQuien.selectedOptions[0] || {}).textContent || ''], ['Concepto', 'Préstamo o adelanto'], ['Importe', fmt(n(pMonto.value))]]);
+            if (!cajaP) throw new Error('No se registró nada.');
+            await q(sb.from('prestamos').insert({ empresa_id: est.empresa.id, trabajador_id: pQuien.value, proyecto_id: est.proyecto.id, caja_id: cajaP, tipo: 'prestamo', monto: n(pMonto.value) }));
             pMonto.value = '';
           }) }, 'Registrar préstamo'))) : null,
         msg));
@@ -683,11 +711,17 @@ async function leerPresupuestoProveedor(f, pv, k, clave) {
       ev.target.disabled = true; msg.textContent = '';
       try {
         const clave2 = cl.value.trim() || null;
+        const difL = n(ant.value) - (k ? n(k.anticipo) : 0);
+        let cajaL = null;
+        if (difL > 0) {
+          cajaL = await dialogoOperacion('Confirmar anticipo', [['Proyecto', est.proyecto.nombre], ['Proveedor', pv.nombre], ['Concepto', 'Anticipo'], ['Importe', fmt(difL)]]);
+          if (!cajaL) throw new Error('No se guardó nada: elige la caja del anticipo.');
+        }
         let kid = k && k.contrato_id;
         if (kid) await q(sb.from('contratos_proveedor').update({ presupuesto: n(pres.value), clave: clave2 || (k && k.clave) || null }).eq('id', kid));
         else { kid = uuid(); await q(sb.from('contratos_proveedor').insert({ id: kid, empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, proveedor_id: pv.id, presupuesto: n(pres.value), clave: clave2 })); }
         const dif = n(ant.value) - (k ? n(k.anticipo) : 0);
-        if (dif > 0) await q(sb.from('pagos').insert({ id: uuid(), empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, monto: dif, metodo: 'efectivo', caja_id: (est.cajas[0] || {}).id || null, contrato_proveedor_id: kid, referencia: 'anticipo' }));
+        if (dif > 0) await q(sb.from('pagos').insert({ id: uuid(), empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, monto: dif, metodo: 'efectivo', caja_id: cajaL, contrato_proveedor_id: kid, referencia: 'anticipo' }));
         if (crear.checked && r.partidas.length) {
           if (!clave2) throw new Error('Pon una clave para sus partidas (ej. 001).');
           const ps = await q(sb.from('presupuestos').select('id,version,estado').eq('proyecto_id', est.proyecto.id).is('archivado_en', null).order('version', { ascending: false }));
@@ -932,8 +966,19 @@ async function pantallaPagos() {
           if (tipo.value === 'prestamo') {
             await q(sb.from('prestamos').insert({ empresa_id: est.empresa.id, trabajador_id: p.trabajador_id, proyecto_id: pid, caja_id: caja.value, tipo: 'prestamo', monto: n(monto.value) }));
           } else {
+            if (tipo.value === 'finiquito') {
+              if (p.finiquitado) throw new Error('Este contrato ya está finiquitado.');
+              const queda = Math.max(0, n(p.falta) - n(monto.value));
+              const ok = await dialogoOperacion('Confirmar finiquito (cierra el contrato)', [['Proyecto', est.proyecto.nombre], ['Trabajador', p.trabajador], ['Importe del finiquito', fmt(n(monto.value))],
+                ['Falta por pagar', fmt(n(p.falta))], ['Ya pagado', fmt(n(p.pagado))], ['Préstamos pendientes', fmt(n(p.prestado))], ['Quedaría pendiente', fmt(queda)]], { conCaja: false });
+              if (!ok) throw new Error('No se registró nada.');
+              if (queda > 0 && !window.confirm(`Después de este pago aún faltarían ${fmt(queda)}. ¿Cerrar el contrato de todos modos?`)) throw new Error('No se registró nada.');
+            }
             await q(sb.from('pagos_mano_obra').insert({ id: uuid(), empresa_id: est.empresa.id, contrato_id: p.contrato_id, caja_id: caja.value, tipo: tipo.value, monto: n(monto.value) }));
-            if (tipo.value === 'finiquito') await q(sb.from('contratos_mano_obra').update({ finiquitado: true }).eq('id', p.contrato_id));
+            if (tipo.value === 'finiquito') {
+              try { await q(sb.from('contratos_mano_obra').update({ finiquitado: true }).eq('id', p.contrato_id)); }
+              catch (e) { throw new Error('El pago se registró, pero no se pudo cerrar el contrato. Revísalo antes de repetir.'); }
+            }
           }
         }) }, 'Registrar')));
   };
@@ -1207,6 +1252,7 @@ async function pantallaGeneradores() {
         editable ? [h('div', { class: 'medidas' }, gDesc, gPz, gL, gA, gH),
           h('button', { class: 'btn o2', onclick: hacer(async () => {
             if (valor(gL) == null && valor(gA) == null && valor(gH) == null) throw new Error('Escribe al menos una medida.');
+            if ([gL, gA, gH].some((x) => valor(x) === 0)) throw new Error('Una medida en 0 deja la cantidad en 0. Déjala vacía si no aplica.');
             await q(sb.from('generadores').insert({ id: uuid(), empresa_id: est.empresa.id, partida_id: p.partida_id, descripcion: gDesc.value.trim() || null,
               piezas: valor(gPz) ?? 1, largo: valor(gL), ancho: valor(gA), alto: valor(gH), orden: g.length }));
           }) }, '+ Agregar medida'),
