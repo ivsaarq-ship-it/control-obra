@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v25'; // súbela junto con CACHE en sw.js
+const VERSION = 'v26'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 const $app = document.getElementById('app'), $nav = document.getElementById('nav');
 function h(tag, attrs, ...hijos) {
