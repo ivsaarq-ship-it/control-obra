@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v58'; // súbela junto con CACHE en sw.js
+const VERSION = 'v59'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -546,10 +546,11 @@ function tiraUtilidad(d) {
   // Barra: margen de utilidad (0–100 %). Verde si alcanza la utilidad planeada; roja si va por debajo.
   const tarjeta = (titulo, pct, pesos, metaPct, conBarra) => {
     const pv = h('b', {}, visible ? (pct == null ? '—' : '0%') : oculto), pz = pesos == null ? null : h('span', { class: 'ut-pesos' }, visible ? (pesos < 0 ? '−$' : '$') + Math.round(Math.abs(pesos)).toLocaleString('es-MX') : oculto);
-    const barra = conBarra && visible ? h('i', { style: 'width:0' }) : null;
+    const barra = conBarra ? h('i', { style: 'width:0' }) : null;
     if (barra) barra.className = pct != null && (metaPct == null ? pct > 0 : pct >= metaPct) ? 'bien' : 'mal';
-    if (visible && pct != null) { const t0 = performance.now(), sub = (tt) => { const k = Math.min(1, (tt - t0) / 900); pv.textContent = Math.round(pct * k) + '%';
+    if (pct != null) { const t0 = performance.now(), sub = (tt) => { const k = Math.min(1, (tt - t0) / 900); if (visible) pv.textContent = Math.round(pct * k) + '%';
       if (barra) barra.style.width = Math.max(0, Math.min(100, pct * k)) + '%'; if (k < 1) requestAnimationFrame(sub); }; requestAnimationFrame(sub); }
+    if (!visible) return h('div', { class: 'ut-c ut-mini' }, barra ? h('div', { class: 'ut-bar' }, barra) : null); // ojo cerrado: solo la barra
     return h('div', { class: 'ut-c' }, h('div', { class: 'ut-l' }, h('span', { class: 'ut-t' }, titulo), pv), h('div', { class: 'ut-l2' }, barra ? h('div', { class: 'ut-bar' }, barra) : null, pz));
   };
   const o = d.obra, metaO = o && o.meta != null && o.venta > 0 ? (100 * o.meta) / o.venta : null;
@@ -594,7 +595,7 @@ async function pantallaUtilidad() {
   const d = await datosUtilidad(), visible = verUtilidad();
   const oc = (x) => (visible ? x : '•••');
   pintar('Utilidad', est.empresa.nombre,
-    h('div', { class: 'c row' }, h('span', {}, h('b', {}, 'Cifras de utilidad en Inicio'), h('div', { class: 'mu' }, visible ? 'Se ven arriba en Inicio' : 'Ocultas: solo se ve el recuadro')),
+    h('div', { class: 'c row' }, h('span', {}, h('b', {}, 'Cifras de utilidad en Inicio'), h('div', { class: 'mu' }, visible ? 'Se ven arriba en Inicio' : 'Ocultas: solo se ve la barra')),
       h('button', { class: 'btn ' + (visible ? 'o2' : '') + ' chico', onclick: () => { guardado.set('verUtilidad', !visible); pantallaUtilidad(); } }, visible ? 'Desactivar' : 'Activar')),
     h('div', { class: 'kpis' },
       h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Utilidad total'), h('div', { class: 'v' }, oc(d.pctTotal == null ? '—' : Math.round(d.pctTotal) + '%'))),

@@ -446,7 +446,7 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
   ok(tu.includes('General36%$10,800'), 'utilidad: $30,000 venta − $19,200 gastado (compras + mano de obra + proveedor) = 36% y $10,800');
   await cap(p, 'utilidad_tira');
   await p.click('.ojo-ut'); await p.waitForTimeout(100);
-  ok(await p.isVisible('#utilidad-tira') && !(await p.textContent('#utilidad-tira')).includes('%') && await p.locator('.ut-bar i').count() === 0, 'utilidad: el ojito oculta cifras y barra, queda el recuadro');
+  ok(await p.isVisible('#utilidad-tira') && (await p.textContent('#utilidad-tira')).trim() === '' && await p.locator('.ut-mini .ut-bar i').count() === 2, 'utilidad: ojo cerrado deja solo las barras, sin letras ni cifras');
   await p.click('nav >> text=Corte'); await p.click('nav >> text=Inicio'); await p.waitForSelector('#utilidad-tira'); await p.waitForTimeout(500);
   ok(!(await p.textContent('#utilidad-tira')).includes('%'), 'utilidad: oculta sigue oculta al volver a Inicio');
   await cap(p, 'utilidad_oculta');
