@@ -236,6 +236,10 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
   ok(await p.isVisible('[role=dialog] >> text=Quedaría pendiente') && await p.isVisible('[role=dialog] >> text=Juan Pérez'), 'finiquito: muestra trabajador, proyecto y lo que quedaría pendiente');
   await p.click('[role=dialog] button:has-text("Cancelar")'); await p.waitForTimeout(300);
   ok(await p.evaluate((n0) => !window.__llamadas.slice(n0).some((x) => x[1] === 'pagos_mano_obra' || x[1] === 'contratos_mano_obra'), antes), 'finiquito: cancelar no registra pago ni cierra el contrato');
+  await p.locator('.per[open] button:has-text("Registrar")').click(); await p.waitForSelector('[role=dialog]:has-text("Confirmar finiquito")');
+  p.once('dialog', (d) => d.accept());
+  await p.click('[role=dialog] button:has-text("Confirmar")'); await p.waitForTimeout(700);
+  ok(await p.evaluate(() => window.__llamadas.some((x) => x[0] === 'rpc' && x[1] === 'registrar_finiquito' && x[2].p_contrato === 'k1' && x[2].p_monto === 1000 && x[2].p_caja && x[2].p_proyecto)), 'finiquito: pago y cierre salen en una sola operación (registrar_finiquito)');
   await p.click('summary:has-text("Agregar persona")');
   await p.fill('input[placeholder="Nombre"]', 'Pedro López');
   await p.fill('input[placeholder="Monto contratado (total)"]', '8000');

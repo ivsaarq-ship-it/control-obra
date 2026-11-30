@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v61'; // súbela junto con CACHE en sw.js
+const VERSION = 'v62'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -975,11 +975,8 @@ async function pantallaPagos() {
               if (!ok) throw new Error('No se registró nada.');
               if (queda > 0 && !window.confirm(`Después de este pago aún faltarían ${fmt(queda)}. ¿Cerrar el contrato de todos modos?`)) throw new Error('No se registró nada.');
             }
-            await q(sb.from('pagos_mano_obra').insert({ id: uuid(), empresa_id: est.empresa.id, contrato_id: p.contrato_id, caja_id: caja.value, tipo: tipo.value, monto: n(monto.value) }));
-            if (tipo.value === 'finiquito') {
-              try { await q(sb.from('contratos_mano_obra').update({ finiquitado: true }).eq('id', p.contrato_id)); }
-              catch (e) { throw new Error('El pago se registró, pero no se pudo cerrar el contrato. Revísalo antes de repetir.'); }
-            }
+            if (tipo.value === 'finiquito') await q(sb.rpc('registrar_finiquito', { p_contrato: p.contrato_id, p_caja: caja.value, p_monto: n(monto.value), p_proyecto: pid, p_id: uuid() })); // pago + cierre en una sola operación
+            else await q(sb.from('pagos_mano_obra').insert({ id: uuid(), empresa_id: est.empresa.id, contrato_id: p.contrato_id, caja_id: caja.value, tipo: tipo.value, monto: n(monto.value) }));
           }
         }) }, 'Registrar')));
   };
