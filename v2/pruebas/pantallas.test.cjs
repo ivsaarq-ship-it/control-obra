@@ -378,8 +378,17 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
   await p.click('nav >> text=Corte'); await p.click('nav >> text=Inicio'); await p.waitForSelector('.proveedores');
   if (!(await p.evaluate(() => document.querySelector('.proveedores').open))) await p.click('.proveedores > summary');
   await p.click('.giros summary:has-text("Herrería")'); await p.click('summary:has-text("Herrería Ruiz")');
-  ok(await p.isVisible('text=3 semanas') && await p.isVisible('.per[open] b.rojo:has-text("$10,000.00")'), 'proveedor: presupuesto, anticipo, pagado, saldo y campos extra');
-  await p.click('button:has-text("Ver partidas del presupuesto 001")'); await p.waitForSelector('text=Solo partidas del presupuesto 001');
+  ok(await p.isVisible('text=3 semanas') && await p.isVisible('.per[open] b.rojo:has-text("$10,000.00")'), 'proveedor: presupuesto, anticipo, saldo y campos extra');
+  const fichaR = p.locator('details[open]:has(> summary:has-text("Herrería Ruiz"))');
+  await fichaR.locator('input[placeholder="Anticipo $"]').fill('12000'); await p.waitForTimeout(100);
+  ok(await fichaR.locator('.mov b.rojo:has-text("$6,000.00")').isVisible(), 'proveedor: saldo automático al escribir el anticipo (20,000 − 12,000 − 2,000)');
+  await fichaR.locator('button:has-text("Guardar")').first().click(); await p.waitForTimeout(400);
+  ok(await p.evaluate(() => window.__llamadas.some((x) => x[0] === 'insert' && x[1] === 'pagos' && x[2][0].referencia === 'anticipo' && x[2][0].monto === 4000 && x[2][0].contrato_proveedor_id === 'kh')), 'proveedor: subir el anticipo de 8,000 a 12,000 registra 4,000 más');
+  if (!(await p.evaluate(() => document.querySelector('.proveedores').open))) await p.click('.proveedores > summary');
+  if (!(await p.evaluate(() => [...document.querySelectorAll('.giros > .per')].some((d) => d.open && d.textContent.includes('Herrería Ruiz'))))) await p.click('.giros summary:has-text("Herrería")');
+  if (!(await p.isVisible('button:has-text("Ver desglose 001")'))) await p.click('summary:has-text("Herrería Ruiz")');
+  await p.click('button:has-text("Ver desglose 001")'); await p.waitForSelector('text=Solo partidas del presupuesto 001');
+  ok(await p.isVisible('button:has-text("Ver archivo del presupuesto de Herrería Ruiz")'), 'proveedor: el desglose en Generadores tiene su archivo');
   ok(true, 'proveedor: abre Generadores filtrado por su clave');
   await p.click('button:has-text("Ver todas")'); await p.click('nav >> text=Inicio'); await p.waitForSelector('.proveedores');
   await p.evaluate(() => { window.__db.tramites_obra.push({ id: 'tr1', proyecto_id: window.__db.proyectos[0].id, tipo: 'licencia', estado: 'aprobado', folio: 'LC-123',
@@ -461,6 +470,22 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
   ok(v.lineas[0].descripcion === 'pintura' && v.lineas[0].precio_unitario === 900 && v.pago === 'no' && v.ya_llego === true && v.proveedor_nombre === 'Comex',
      'dictado llena el borrador: 3 cubetas a $900, no pagado, ya llegó, Comex');
   ok(await p.evaluate(() => !window.__llamadas.some((x) => x[0] === 'rpc')), 'el dictado no guarda nada solo');
+  await p.close();
+
+  p = await pagina({ user: { id: 'u1' } }, 'qué onda cómo estás');
+  await p.waitForSelector('#app >> text=Calendario de obra'); await p.click('nav .mic'); await p.waitForTimeout(400);
+  ok(await p.isVisible('#app >> text=Calendario de obra') && !(await p.isVisible('text=Compra / ticket')), 'voz: si no entiende, se queda donde estás (no abre compras)');
+  await p.close();
+  // 8. Asistente de voz: órdenes, no solo compras.
+  p = await pagina({ user: { id: 'u1' } }, 'enséñame las fotos de prueba del día 28');
+  await p.waitForSelector('#app >> text=Calendario de obra'); await p.click('nav .mic');
+  await p.waitForSelector('.pestanas button.on:has-text("Día")');
+  ok(await p.evaluate(() => /-28$/.test(document.querySelector('#titulo').textContent) || document.querySelector('#app').textContent.includes('28')), 'voz: "enséñame las fotos del día 28" abre el calendario en ese día');
+  await p.close();
+  p = await pagina({ user: { id: 'u1' } }, 'llévame a pagos');
+  await p.waitForSelector('#app >> text=Calendario de obra'); await p.click('nav .mic');
+  await p.waitForSelector('.pestanas >> text=Proveedores');
+  ok(true, 'voz: "llévame a pagos" abre Pagos');
   await p.close();
 
   ok(errores.length === 0, 'sin errores en la página' + (errores.length ? ': ' + errores.join(' | ') : ''));

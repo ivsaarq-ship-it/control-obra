@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v41'; // súbela junto con CACHE en sw.js
+const VERSION = 'v44'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -86,6 +86,66 @@ async function cargarContexto() {
   return true;
 }
 
+// ───────── Asistente de voz: entiende órdenes ("cámbiate a Kalli", "enséñame las fotos del 28") o dicta una compra ─────────
+const sinAcentos = (t) => String(t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+// Parecido por sonido: Kalli = Cali, Vaca = Baca, Zona = Sona...
+const sonido = (t) => sinAcentos(t).replace(/ll/g, 'l').replace(/qu/g, 'c').replace(/k/g, 'c').replace(/z/g, 's').replace(/v/g, 'b').replace(/h/g, '').replace(/y/g, 'i').replace(/(.)\1+/g, '$1');
+const GENERICAS = new Set(['locales', 'local', 'obra', 'obras', 'casa', 'proyecto', 'proyectos', 'de', 'del', 'la', 'el', 'los', 'las', 'y']);
+const VISTAS_VOZ = [['foto', 'calendario'], ['calendario', 'calendario'], ['dia', 'calendario'], ['pago', 'pagos'], ['raya', 'inicio'], ['personal', 'inicio'], ['generador', 'generadores'],
+  ['presupuesto', 'generadores'], ['avance', 'avance'], ['corte', 'corte'], ['proveedor', 'inicio'], ['tarea', 'tareas'], ['incidencia', 'tareas'], ['plano', 'planos'],
+  ['documento', 'planos'], ['permiso', 'tramites'], ['licencia', 'tramites'], ['reporte', 'reporte'], ['material', 'materiales'], ['caja', 'cajas'], ['utilidad', 'utilidad'], ['inicio', 'inicio']];
+const MESES_VOZ = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+function hablar(txt) { try { const u = new SpeechSynthesisUtterance(txt); u.lang = 'es-MX'; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) { /* sin voz */ } }
+function escucharComando() {
+  const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Rec) return avisar('Este navegador no permite dictar. Usa Chrome.');
+  const r = new Rec(), mic = document.querySelector('nav .mic'); r.lang = 'es-MX'; r.interimResults = false;
+  if (mic) mic.classList.add('oyendo'); avisar('Te escucho…');
+  r.onresult = (e) => ejecutarVoz(e.results[0][0].transcript);
+  r.onerror = () => avisar('No te escuché. Intenta otra vez.');
+  r.onend = () => { if (mic) mic.classList.remove('oyendo'); };
+  r.start();
+}
+function interpretarVoz(texto) {
+  const t = sinAcentos(texto), ts = ' ' + sonido(texto) + ' ';
+  const proyecto = est.proyectos.find((p) => {
+    const ws = sinAcentos(p.nombre).split(/\s+/).filter((w) => w.length >= 3 && !GENERICAS.has(w));
+    return ws.length ? ws.some((w) => ts.includes(' ' + sonido(w))) : ts.includes(' ' + sonido(p.nombre) + ' ');
+  });
+  let fecha = null;
+  if (/\bhoy\b/.test(t)) fecha = hoy();
+  else if (/\bayer\b/.test(t)) { const d = new Date(); d.setDate(d.getDate() - 1); fecha = d.toLocaleDateString('en-CA'); }
+  else {
+    const m = t.match(/\b(?:dia|el)\s+(\d{1,2})\b/) || t.match(/\b(\d{1,2})\s+de\s+(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b/);
+    if (m) {
+      const dia = Number(m[1]), mesTxt = m[2] || (t.match(/\b(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b/) || [])[1];
+      const h0 = new Date(); let d = new Date(h0.getFullYear(), mesTxt ? MESES_VOZ.indexOf(mesTxt) : h0.getMonth(), dia, 12);
+      if (d > h0) d = new Date(d.getFullYear() - (mesTxt ? 1 : 0), d.getMonth() - (mesTxt ? 0 : 1), dia, 12);
+      if (dia >= 1 && dia <= 31) fecha = d.toLocaleDateString('en-CA');
+    }
+  }
+  const vista = (VISTAS_VOZ.find(([k]) => new RegExp('\\b' + k).test(t)) || [])[1] || null;
+  const ordena = /\b(ve|vete|ir|abre|abreme|ensename|muestrame|muestra|dirigete|cambia|cambiate|pasate|llevame|ver|quiero|enseña|abrir|cambiar|regresa)\b/.test(t);
+  const compra = /\b(compre|compra|pague|bulto|bultos|precio|cubeta|cubetas|kilo|kilos|metro|metros|pieza|piezas|llego)\b/.test(t) && !ordena;
+  return { proyecto, fecha, vista, compra, esOrden: !compra && (ordena || !!proyecto || !!vista || !!fecha) };
+}
+async function ejecutarVoz(texto) {
+  const v = interpretarVoz(texto);
+  if (v.compra) { est.dictadoPendiente = texto; return ir('compra'); }   // solo si suena a compra
+  if (!v.esOrden) { hablar('No te entendí. Dime, por ejemplo: llévame a pagos, o enséñame las fotos del día 28.'); return avisar(`🎤 No entendí: “${texto}”`); }
+  const partes = [];
+  if (v.proyecto && v.proyecto.id !== est.proyecto.id) { guardado.set('proyecto', v.proyecto.id); await cargarContexto(); }
+  if (v.proyecto) partes.push(v.proyecto.nombre);
+  let destino = v.vista || 'inicio';
+  if (v.fecha && ['calendario', 'avance', 'inicio'].includes(destino)) destino = 'calendario';
+  if (destino === 'calendario' && v.fecha) { est.calVista = 'dia'; est.calDia = v.fecha; est.calFecha = v.fecha; partes.push('día ' + Number(v.fecha.slice(8))); }
+  const nombres = { calendario: 'calendario de obra', pagos: 'pagos', generadores: 'generadores', avance: 'avance de obra', corte: 'corte del día', tareas: 'tareas', planos: 'planos',
+    tramites: 'permisos', reporte: 'reporte', materiales: 'materiales', cajas: 'cajas', utilidad: 'utilidad', inicio: 'inicio' };
+  hablar(`Listo, ${nombres[destino] || destino}${partes.length ? ' de ' + partes.join(', ') : ''}.`);
+  avisar(`🎤 “${texto}”`);
+  ir(destino);
+}
+
 // ───────── Menú general ☰ (arriba a la derecha): ir a secciones y cambiar nombres ─────────
 function botonMenuGeneral() {
   const enc = document.getElementById('enc');
@@ -129,7 +189,7 @@ function menu() {
   const boton = ([v, t]) => h('button', { class: est.vista === v ? 'on' : '', onclick: () => ir(v) }, t);
   $nav.hidden = false;
   $nav.replaceChildren(boton(['inicio', 'Inicio']), boton(['avance', 'Avance']),
-    h('button', { class: 'mic', title: 'Dictar compra', 'aria-label': 'Dictar compra', onclick: () => { est.dictar = true; ir('compra'); } }, ic('mic')),
+    h('button', { class: 'mic', title: 'Háblale a la app', 'aria-label': 'Háblale a la app', onclick: escucharComando }, ic('mic')),
     boton(['compra', 'Ticket']), boton(['corte', 'Corte']));
   const lado = [['inicio', 'Tablero', 'casa'], ['compra', 'Compras', 'ticket'], ['materiales', 'Materiales', 'mat'], ['pagos', 'Pagos a personas', 'pasar'], ['cajas', 'Cajas', 'caja'],
     ['calendario', 'Calendario de obra', 'cal'], ['avance', 'Avance de obra', 'cal'], ['corte', 'Corte del día', 'tabla'], ['tareas', 'Tareas e incidencias', 'alerta'], ['planos', 'Planos y documentos', 'tabla'], ['tramites', 'Permisos y licencias', 'ok'], ['reporte', 'Reporte en PDF', 'tabla'], ['proyectos', 'Proyectos', 'casa']];
@@ -233,36 +293,63 @@ function tarjetaProveedores(provs, contratos = []) {
     const id = uuid(); await q(sb.from('contratos_proveedor').insert({ id, empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, proveedor_id: pv.id }));
     return id;
   };
-  // Un proveedor: datos, presupuesto en esta obra, pagos, partidas de Generadores y campos extra.
+  // Un proveedor: presupuesto y anticipo a mano, saldo automático, abonos, archivo de su presupuesto y liga a Generadores.
+  const verArchivoProv = (pv) => async () => {
+    const fs = await q(sb.from('planos_obra').select('ruta,version,cancelado_en').eq('proyecto_id', est.proyecto.id).eq('nombre', 'Presupuesto ' + pv.nombre).order('version', { ascending: false })).catch(() => []);
+    const f = fs.find((x) => !x.cancelado_en);
+    if (!f) return avisar('Todavía no subes el presupuesto de este proveedor.');
+    const { data } = await sb.storage.from('archivos').createSignedUrl(f.ruta, 600); if (data) window.open(data.signedUrl, '_blank', 'noopener');
+  };
   const ficha = (pv) => {
     const k = contratoDe(pv), extras = (k && Array.isArray(k.extras)) ? k.extras : [];
-    const pres = num('Presupuesto $', k ? k.presupuesto : ''), clave = h('input', { placeholder: 'Clave en Generadores (ej. 001)', value: (k && k.clave) || '' });
+    const pres = num('Presupuesto $', k ? k.presupuesto : ''), antic = num('Anticipo $', k ? k.anticipo : ''), saldoEl = h('b', {});
+    const otrosPagos = k ? n(k.pagado) - n(k.anticipo) : 0;
+    const calc = () => { const sal = n(pres.value) - n(antic.value) - otrosPagos; saldoEl.textContent = fmt(sal); saldoEl.className = sal > 0 ? 'rojo' : 'verde'; };
+    pres.oninput = calc; antic.oninput = calc; calc();
+    const clave = h('input', { placeholder: 'Clave (ej. 001)', value: (k && k.clave) || '' });
     const exCampo = h('input', { placeholder: 'Campo (ej. Plazo)' }), exValor = h('input', { placeholder: 'Valor (ej. 3 semanas)' });
-    const tipo = h('select', {}, h('option', { value: 'anticipo' }, 'Anticipo'), h('option', { value: 'abono' }, 'Abono')), monto = num('Monto $'), caja = h('select', {}, est.cajas.map((c) => h('option', { value: c.id }, c.nombre)));
+    const abono = num('Abono $'), caja = h('select', {}, est.cajas.map((c) => h('option', { value: c.id }, c.nombre)));
+    const arch = selectorArchivo('.pdf,.xlsx,.xls,.csv,image/*', 'Elegir PDF o Excel');
     return h('details', { class: 'per' },
       h('summary', {}, h('span', { style: 'flex:1;min-width:0' }, h('b', {}, pv.nombre), h('div', { class: 'mu' }, pv.telefono || 'Sin teléfono')),
         k ? h('span', { class: 'df' }, 'Saldo ', h('b', { class: n(k.saldo) > 0 ? 'rojo' : 'verde' }, fmt(Math.max(0, n(k.saldo))))) : h('span', { class: 'mu' }, 'Sin presupuesto')),
       h('div', { class: 'det' },
-        pv.telefono ? h('a', { class: 'btn o2 chico', href: 'tel:' + pv.telefono.replace(/[^0-9+]/g, '') }, 'Llamar') : null,
-        k ? [h('div', { class: 'mov' }, h('span', {}, 'Presupuesto'), dinero(k.presupuesto, 'b')), h('div', { class: 'mov' }, h('span', {}, 'Anticipo'), dinero(k.anticipo)),
-          h('div', { class: 'mov' }, h('span', {}, 'Pagado (anticipos + abonos)'), h('b', { class: 'verde' }, fmt(k.pagado))), h('div', { class: 'mov' }, h('span', {}, 'Saldo'), h('b', { class: n(k.saldo) > 0 ? 'rojo' : '' }, fmt(k.saldo))),
-          extras.map((x) => h('div', { class: 'mov' }, h('span', {}, x.campo), h('b', {}, x.valor)))] : null,
-        k && k.clave ? h('button', { class: 'btn', onclick: () => { est.filtroClave = k.clave; ir('generadores'); } }, `Ver partidas del presupuesto ${k.clave} en Generadores`) : null,
-        h('div', { class: 'b' }, 'Presupuesto en esta obra'), h('div', { class: 'grid2' }, pres, clave),
+        h('div', { style: 'display:flex;gap:8px' }, pv.telefono ? h('a', { class: 'btn o2 chico', href: 'tel:' + pv.telefono.replace(/[^0-9+]/g, '') }, 'Llamar') : null,
+          h('button', { class: 'btn o2 chico', onclick: () => { est.tabPagos = 'proveedores'; ir('pagos'); setTimeout(() => { est.tabPagos = 'proveedores'; pantallaPagos(); }, 0); } }, 'Cuentas')),
+        h('div', { class: 'grid2' }, h('label', {}, 'Presupuesto', pres), h('label', {}, 'Anticipo', antic)),
+        h('div', { class: 'mov' }, h('span', {}, k && otrosPagos ? `Saldo (ya con abonos de ${fmt(otrosPagos)})` : 'Saldo'), saldoEl),
+        extras.map((x) => h('div', { class: 'mov' }, h('span', {}, x.campo), h('b', {}, x.valor))),
         h('div', { class: 'grid2' }, exCampo, exValor),
-        h('button', { class: 'btn o2', onclick: guardar(async () => {
+        h('label', {}, 'Clave de su presupuesto en Generadores', clave),
+        h('button', { class: 'btn', onclick: guardar(async () => {
           const ex = extras.slice(); if (exCampo.value.trim()) ex.push({ campo: exCampo.value.trim(), valor: exValor.value.trim() });
           const datos = { presupuesto: n(pres.value), clave: clave.value.trim() || null, extras: ex };
-          if (k) await q(sb.from('contratos_proveedor').update(datos).eq('id', k.contrato_id));
-          else await q(sb.from('contratos_proveedor').insert({ id: uuid(), empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, proveedor_id: pv.id, ...datos }));
-        }) }, 'Guardar presupuesto y campos'),
-        h('div', { class: 'b' }, 'Registrar pago'), h('div', { class: 'grid2' }, tipo, monto), caja,
-        h('button', { class: 'btn', onclick: guardar(async () => {
-          if (!(n(monto.value) > 0)) throw new Error('Escribe el monto.');
+          let kid = k && k.contrato_id;
+          if (kid) await q(sb.from('contratos_proveedor').update(datos).eq('id', kid));
+          else { kid = uuid(); await q(sb.from('contratos_proveedor').insert({ id: kid, empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, proveedor_id: pv.id, ...datos })); }
+          const dif = n(antic.value) - (k ? n(k.anticipo) : 0);
+          if (dif < 0) throw new Error('Para bajar el anticipo, cancela ese pago en Pagos → Proveedores.');
+          if (dif > 0) await q(sb.from('pagos').insert({ id: uuid(), empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, monto: dif, metodo: 'efectivo',
+            caja_id: (est.cajas[0] || {}).id || null, contrato_proveedor_id: kid, referencia: 'anticipo' }));
+        }) }, 'Guardar'),
+        h('div', { class: 'b' }, 'Abonos'), h('div', { class: 'grid2' }, abono, caja),
+        h('button', { class: 'btn o2', onclick: guardar(async () => {
+          if (!(n(abono.value) > 0)) throw new Error('Escribe el abono.');
           const kid = await asegurarContrato(pv);
-          await q(sb.from('pagos').insert({ id: uuid(), empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, monto: n(monto.value), metodo: 'efectivo',
-            caja_id: caja.value || null, contrato_proveedor_id: kid, referencia: tipo.value }));
-        }) }, 'Registrar pago')));
+          await q(sb.from('pagos').insert({ id: uuid(), empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, monto: n(abono.value), metodo: 'efectivo',
+            caja_id: caja.value || null, contrato_proveedor_id: kid, referencia: 'abono' }));
+        }) }, 'Registrar abono'),
+        h('div', { class: 'b' }, `Presupuesto total${k && k.clave ? ' ' + k.clave : ''}`),
+        k && k.clave ? h('button', { class: 'btn o2', onclick: () => { est.filtroClave = k.clave; est.filtroProv = pv.nombre; ir('generadores'); } }, `Ver desglose ${k.clave} en Generadores →`) : h('p', { class: 'mu', style: 'margin:0' }, 'Pon la clave y guarda para ligar su desglose.'),
+        arch.nodo,
+        h('div', { class: 'grid2' },
+          h('button', { class: 'btn o2 chico', onclick: guardar(async () => {
+            const f = arch.archivo(); if (!f) throw new Error('Elige el PDF o Excel de su presupuesto.');
+            const id = uuid(), ruta = `${est.empresa.id}/${est.proyecto.id}/${id}-${f.name.replace(/[^\w.\-]+/g, '_')}`;
+            const { error } = await sb.storage.from('archivos').upload(ruta, f, { contentType: f.type || 'application/octet-stream', upsert: false }); if (error) throw error;
+            await q(sb.from('planos_obra').insert({ id, empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, nombre: 'Presupuesto ' + pv.nombre, disciplina: 'presupuesto', ruta, archivo_nombre: f.name }));
+          }) }, 'Subir su presupuesto'),
+          h('button', { class: 'btn o2 chico', onclick: verArchivoProv(pv) }, 'Ver archivo'))));
   };
   const grupo = (g) => {
     const ps = provs.filter((p) => (p.giro || 'otro') === g);
@@ -986,7 +1073,12 @@ async function pantallaGeneradores() {
       h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Presupuesto'), h('div', { class: 'v' }, fmt(total))),
       h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Gastado'), h('div', { class: 'v' }, fmt(gastado))),
       h('div', { class: 'kpi ' + (total - gastado < 0 ? 'rojo' : '') }, h('div', { class: 't' }, 'Diferencia'), h('div', { class: 'v' }, dinero(total - gastado)))),
-    filtro ? h('div', { class: 'al am' }, ic('alerta'), `Solo partidas del presupuesto ${filtro}`, h('button', { class: 'btn o2 chico', style: 'margin-left:auto', onclick: () => { est.filtroClave = null; pantallaGeneradores(); } }, 'Ver todas')) : null,
+    filtro ? h('div', { class: 'al am' }, ic('alerta'), `Solo partidas del presupuesto ${filtro}${est.filtroProv ? ' · ' + est.filtroProv : ''}`, h('button', { class: 'btn o2 chico', style: 'margin-left:auto', onclick: () => { est.filtroClave = null; est.filtroProv = null; pantallaGeneradores(); } }, 'Ver todas')) : null,
+    filtro && est.filtroProv ? h('button', { class: 'btn o2', onclick: async () => {
+      const fs = (await q(sb.from('planos_obra').select('ruta,version,cancelado_en').eq('proyecto_id', pid).eq('nombre', 'Presupuesto ' + est.filtroProv).order('version', { ascending: false })).catch(() => [])).filter((x) => !x.cancelado_en);
+      if (!fs[0]) return avisar('Todavía no subes el presupuesto de este proveedor.');
+      const { data } = await sb.storage.from('archivos').createSignedUrl(fs[0].ruta, 600); if (data) window.open(data.signedUrl, '_blank', 'noopener');
+    } }, `Ver archivo del presupuesto de ${est.filtroProv}`) : null,
     !editable ? h('div', { class: 'al am' }, ic('alerta'), 'Presupuesto base congelado.',
       h('button', { class: 'btn o2 chico', style: 'margin-left:auto', onclick: hacer(async () => { await q(sb.rpc('nueva_version_presupuesto', { p_origen: pres.id })); }) }, 'Nueva versión')) : null,
     partidas.length ? Object.keys(ETAPAS).map((et) => {
@@ -1504,8 +1596,16 @@ async function pantallaCompra() {
     const boton = h('button', { type: 'button', class: 'micbtn', title: 'Dictar compra' }, ic('mic')), ayuda = h('div', { class: 'mu' }, 'Dicta: “10 bultos de cemento a 250 en Ferretería Centro, pagué mil en efectivo, ya llegó”');
     boton.onclick = () => {
       const r = new Rec(); r.lang = 'es-MX'; r.interimResults = false; boton.classList.add('oyendo');
-      r.onresult = (e) => {
-        const texto = e.results[0][0].transcript, b = leerDictado(texto);
+      r.onresult = (e) => aplicarTexto(e.results[0][0].transcript);
+      r.onerror = () => { voz.replaceChildren(); avisar('No te escuché. Intenta otra vez.'); };
+      r.onend = () => boton.classList.remove('oyendo');
+      voz.replaceChildren(h('div', { class: 'aviso' }, 'Escuchando… ', ayuda));
+      r.start();
+    };
+    if (est.dictar) { est.dictar = false; setTimeout(() => boton.click(), 50); }
+  } else if (est.dictar) { est.dictar = false; avisar('Este navegador no permite dictar. Usa Chrome.'); }
+  function aplicarTexto(texto) {
+        const b = leerDictado(texto);
         if (b.lineas.length) f.lineas = b.lineas.map((l) => Object.assign({ local_id: '' }, l));
         if (b.proveedor_nombre) f.proveedor_nombre = b.proveedor_nombre;
         if (b.ya_llego !== null) f.ya_llego = b.ya_llego;
@@ -1516,14 +1616,8 @@ async function pantallaCompra() {
         voz.replaceChildren(h('div', { class: 'aviso' }, h('div', { class: 'b' }, 'Borrador de voz: revisa antes de guardar.'), h('div', {}, '“' + texto + '”'),
           b.dudas.length ? h('div', {}, 'Por confirmar: ' + b.dudas.join(' · ')) : null));
         dibujar();
-      };
-      r.onerror = () => { voz.replaceChildren(); avisar('No te escuché. Intenta otra vez.'); };
-      r.onend = () => boton.classList.remove('oyendo');
-      voz.replaceChildren(h('div', { class: 'aviso' }, 'Escuchando… ', ayuda));
-      r.start();
-    };
-    if (est.dictar) { est.dictar = false; setTimeout(() => boton.click(), 50); }
-  } else if (est.dictar) { est.dictar = false; avisar('Este navegador no permite dictar. Usa Chrome.'); }
+  }
+  if (est.dictadoPendiente) { const t = est.dictadoPendiente; est.dictadoPendiente = null; setTimeout(() => aplicarTexto(t), 30); }
   pintarSi(__v, 'Compra / ticket', est.proyecto.nombre, caja);
   dibujar();
 }
