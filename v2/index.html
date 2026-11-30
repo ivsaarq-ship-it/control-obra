@@ -151,11 +151,14 @@ table.raya th.c, table.raya td.c { text-align:center; padding:4px 2px; } table.r
 .tres { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; align-items:end; } .tres label { font-size:12px; } .tres input, .tres select { padding:9px 8px; min-width:0; }
 .saldo-caja { display:grid; gap:4px; font-size:12px; color:var(--mu); } .saldo-caja b { font-size:16px; padding:9px 0; }
 .btn.llamar { background:#fff3b0; color:#5a4300; border:1px solid #f1d46b; font-weight:800; }
-.proveedores[open] > .det { background:#e8f2fd; }
-.proveedores .giros .per { background:#fff; }
+/* Menús desplegables: al abrir, fondo azul clarito y recuadros blancos para separar cada uno. */
+:root { --fondo-det:#e8f2fd; }
+.per[open] > .det { background:var(--fondo-det); }
+.per[open] > .det .per { background:var(--tarjeta); }
+.per[open] > .det .per[open] > .det { background:var(--fondo-det); }
 .lista-prov { display:grid; gap:0; padding-bottom:12px; border-bottom:2px solid #9cc3ec; }
 .div-prov { border:0; border-top:2px solid #9cc3ec; margin:10px 0; }
-@media (prefers-color-scheme: dark) { .proveedores[open] > .det { background:#13263b; } .proveedores .giros .per { background:var(--tarjeta); } }
+@media (prefers-color-scheme: dark) { :root { --fondo-det:#13263b; } }
 .nuevo-bloque { display:grid; gap:8px; background:#fff8db; border:1px dashed #e8b84a; border-radius:12px; padding:12px; margin-top:6px; }
 @media (prefers-color-scheme: dark) { .nuevo-bloque { background:#3a3000; border-color:#8a6d1d; } }
 .pestanas { display:flex; gap:6px; overflow-x:auto; }
