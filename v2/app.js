@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v34'; // súbela junto con CACHE en sw.js
+const VERSION = 'v35'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -1534,16 +1534,17 @@ async function pantallaNuevoProyecto() {
   const msg = h('p', { class: 'error' });
   const nombre = h('input', { placeholder: 'Ej. Casa Juárez, Locales Centro' }), ubic = h('input', { placeholder: 'Dirección (opcional)' }),
     m2n = h('input', { type: 'number', step: 'any', inputmode: 'decimal', placeholder: 'm² de construcción (opcional)' });
+  const tipo = h('select', {}, ['Casa habitación', 'Locales comerciales', 'Departamentos', 'Remodelación', 'Bodega o nave', 'Oficinas', 'Otro'].map((t) => h('option', { value: t }, t)));
   pintar('Nuevo proyecto', est.empresa.nombre,
     h('div', { class: 'c', style: 'display:grid;gap:10px' },
-      h('label', {}, 'Nombre del proyecto u obra', nombre), h('label', {}, 'm² de construcción', m2n), h('label', {}, 'Dirección', ubic),
+      h('label', {}, 'Nombre del proyecto u obra', nombre), h('label', {}, 'Dirección', ubic), h('label', {}, 'Tipo de obra', tipo), h('label', {}, 'm² de construcción', m2n),
       h('button', { class: 'btn', onclick: async (ev) => {
         msg.textContent = '';
         if (!nombre.value.trim()) { msg.textContent = 'Escribe el nombre del proyecto.'; return; }
         ev.target.disabled = true;
         try {
           const id = uuid();
-          await q(sb.from('proyectos').insert({ id, empresa_id: est.empresa.id, nombre: nombre.value.trim(), ubicacion: ubic.value.trim() || null, m2_construccion: n(m2n.value) > 0 ? n(m2n.value) : null }));
+          await q(sb.from('proyectos').insert({ id, empresa_id: est.empresa.id, nombre: nombre.value.trim(), ubicacion: ubic.value.trim() || null, tipo_obra: tipo.value, m2_construccion: n(m2n.value) > 0 ? n(m2n.value) : null }));
           guardado.set('proyecto', id); avisar('Proyecto creado: agrega o cambia sus conceptos');
           await cargarContexto(); ir('proyectos');
         } catch (e) { msg.textContent = mensaje(e); ev.target.disabled = false; }

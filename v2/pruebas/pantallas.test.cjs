@@ -142,7 +142,7 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   ok(await p.evaluate(() => document.querySelector('.menu-proy button').textContent.includes('Nuevo proyecto')), 'menú de proyectos: lo primero es "Nuevo proyecto"');
   await p.fill('input[placeholder^="Ej. Casa"]', 'Casa Juárez'); await p.fill('input[placeholder^="m² de construcción"]', '120');
   await p.click('button:has-text("Guardar proyecto")'); await p.waitForTimeout(400);
-  ok(await p.evaluate(() => window.__llamadas.some((x) => x[0] === 'insert' && x[1] === 'proyectos' && x[2][0].nombre === 'Casa Juárez' && x[2][0].m2_construccion === 120)), 'nuevo proyecto: guarda nombre y m²');
+  ok(await p.evaluate(() => window.__llamadas.some((x) => x[0] === 'insert' && x[1] === 'proyectos' && x[2][0].nombre === 'Casa Juárez' && x[2][0].m2_construccion === 120 && x[2][0].tipo_obra === 'Casa habitación')), 'nuevo proyecto: guarda nombre, tipo de obra y m²');
   await p.waitForSelector('text=Conceptos de Casa Juárez');
   ok(await p.isVisible('text=+ Agregar concepto'), 'nuevo proyecto: al crearlo abre su edición con conceptos');
   await p.click('button:has-text("Abrir")'); await p.waitForSelector('text=Conceptos de Proyecto de prueba');
