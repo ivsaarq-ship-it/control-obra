@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v49'; // súbela junto con CACHE en sw.js
+const VERSION = 'v50'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -56,7 +56,7 @@ function pintarSi(v, ...args) { if (est.vista === v) pintar(...args); }
 function pintar(titulo, sub, ...contenido) {
   const t = document.getElementById('titulo');
   if (titulo instanceof Node) t.replaceChildren(titulo); else t.textContent = titulo;
-  const tira = document.getElementById('utilidad-tira'); if (tira) tira.remove();
+  const tira = document.getElementById('utilidad-tira'); if (tira) tira.remove(); document.getElementById('enc').classList.remove('con-ut');
   const elSub = document.getElementById('sub'); elSub.textContent = sub || ''; elSub.onclick = null; elSub.classList.remove('editable');
   $app.replaceChildren(...contenido.flat(Infinity).filter((x) => x != null && x !== false));
   window.scrollTo(0, 0);
@@ -528,7 +528,8 @@ async function datosUtilidad() {
     return { id: p.id, nombre: p.nombre, venta, costo, utilidad: venta - costo, pct: venta > 0 ? (100 * (venta - costo)) / venta : null, meta: p.utilidad_meta == null ? null : n(p.utilidad_meta) };
   });
   const conVenta = filas.filter((f) => f.venta > 0), ventaT = conVenta.reduce((a, f) => a + f.venta, 0), utilT = conVenta.reduce((a, f) => a + f.utilidad, 0);
-  return { filas, obra: filas.find((f) => f.id === est.proyecto.id), pctTotal: ventaT > 0 ? (100 * utilT) / ventaT : null, utilTotal: utilT, hayVenta: conVenta.length > 0 };
+  const conMeta = conVenta.filter((f) => f.meta != null), metaT = conMeta.length ? conMeta.reduce((a, f) => a + f.meta, 0) + conVenta.filter((f) => f.meta == null).reduce((a, f) => a + Math.max(0, f.utilidad), 0) : null;
+  return { ventaT, metaT, filas, obra: filas.find((f) => f.id === est.proyecto.id), pctTotal: ventaT > 0 ? (100 * utilT) / ventaT : null, utilTotal: utilT, hayVenta: conVenta.length > 0 };
 }
 const verUtilidad = () => guardado.get('verUtilidad') !== false;
 // Tira chica al pie de la franja azul de Inicio: % total, % de esta obra, utilidad general y el ojito para ocultarla.
@@ -536,18 +537,25 @@ function tiraUtilidad(d) {
   const enc = document.getElementById('enc'); if (!enc || !d) return;
   const viejo = document.getElementById('utilidad-tira'); if (viejo) viejo.remove();
   const visible = verUtilidad(), oculto = '•••';
-  const pctTxt = (v) => (v == null ? '—' : Math.round(v) + '%');
-  const chip = (t, valor, num) => { const b = h('b', {}, visible ? (num == null ? valor : '0') : oculto);
-    if (visible && num != null) { const t0 = performance.now(), fin = num, sub = (tt) => { const k = Math.min(1, (tt - t0) / 900); b.textContent = valor(fin * k); if (k < 1) requestAnimationFrame(sub); }; requestAnimationFrame(sub); }
-    return h('span', { class: 'chip-ut' }, t + ' ', b); };
-  const ojo = h('button', { class: 'ojo-ut', 'aria-label': visible ? 'Ocultar utilidad' : 'Mostrar utilidad', onclick: () => { guardado.set('verUtilidad', !visible); tiraUtilidad(d); } }, visible ? '👁' : '🙈');
+  // Barra: margen de utilidad (0–100 %). Verde si alcanza la utilidad planeada; roja si va por debajo.
+  const tarjeta = (titulo, pct, pesos, metaPct, conBarra) => {
+    const pv = h('b', {}, visible ? (pct == null ? '—' : '0%') : oculto), pz = pesos == null ? null : h('span', { class: 'ut-pesos' }, visible ? (pesos < 0 ? '−$' : '$') + Math.round(Math.abs(pesos)).toLocaleString('es-MX') : oculto);
+    const barra = conBarra ? h('i', { style: 'width:0' }) : null;
+    if (barra) barra.className = pct != null && (metaPct == null ? pct > 0 : pct >= metaPct) ? 'bien' : 'mal';
+    if (visible && pct != null) { const t0 = performance.now(), sub = (tt) => { const k = Math.min(1, (tt - t0) / 900); pv.textContent = Math.round(pct * k) + '%';
+      if (barra) barra.style.width = Math.max(0, Math.min(100, pct * k)) + '%'; if (k < 1) requestAnimationFrame(sub); }; requestAnimationFrame(sub); }
+    return h('div', { class: 'ut-c', onclick: () => ir('utilidad') }, h('div', { class: 'ut-l' }, h('span', { class: 'ut-t' }, titulo), pv), h('div', { class: 'ut-l2' }, barra ? h('div', { class: 'ut-bar' }, barra) : null, pz));
+  };
+  const o = d.obra, metaO = o && o.meta != null && o.venta > 0 ? (100 * o.meta) / o.venta : null;
+  const metaT = d.ventaT > 0 && d.metaT != null ? (100 * d.metaT) / d.ventaT : null;
   const tira = h('div', { id: 'utilidad-tira' },
     d.hayVenta || !visible ? [
-      chip('Utilidad total', d.pctTotal == null ? (() => '—') : (x) => Math.round(x) + '%', d.pctTotal),
-      chip(d.obra ? d.obra.nombre : 'Esta obra', d.obra && d.obra.pct != null ? (x) => Math.round(x) + '%' : () => '—', d.obra && d.obra.pct != null ? d.obra.pct : null),
-      chip('General', (x) => (x < 0 ? '−' : '') + fmt(x), d.utilTotal)]
+      tarjeta('Utilidad', d.pctTotal, null, metaT, true),
+      tarjeta('Esta obra', o ? o.pct : null, o && o.venta > 0 ? o.utilidad : null, metaO, true),
+      tarjeta('General', d.pctTotal, d.hayVenta ? d.utilTotal : null, metaT, false)]
       : h('span', { class: 'chip-ut', onclick: () => ir('utilidad') }, 'Utilidad: toca aquí para capturarla'),
-    ojo);
+    h('button', { class: 'ojo-ut', 'aria-label': visible ? 'Ocultar utilidad' : 'Mostrar utilidad', onclick: (e) => { e.stopPropagation(); guardado.set('verUtilidad', !visible); tiraUtilidad(d); } }, visible ? '👁' : '🙈'));
+  enc.classList.add('con-ut');
   enc.append(tira);
 }
 // Una obra: venta, utilidad planeada ($ ↔ %) editables; gastado y utilidad real se calculan.
