@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v65'; // súbela junto con CACHE en sw.js
+const VERSION = 'v66'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -574,9 +574,10 @@ function tiraUtilidad(d) {
   const tarjeta = (titulo, pct, pesos, metaPct, conBarra) => {
     const pv = h('b', {}, visible ? (pct == null ? '—' : '0%') : oculto), pz = pesos == null ? null : h('span', { class: 'ut-pesos' }, visible ? (pesos < 0 ? '−$' : '$') + Math.round(Math.abs(pesos)).toLocaleString('es-MX') : oculto);
     const barra = conBarra ? h('i', { style: 'width:0' }) : null;
-    if (barra) barra.className = pct != null && (metaPct == null ? pct > 0 : pct >= metaPct) ? 'bien' : 'mal';
+    // Color dinámico: rojo oscuro al inicio, aclarándose hasta verde conforme se acerca a la utilidad planeada (o 30 % si no hay plan).
+    const meta = metaPct > 0 ? metaPct : 30, colorBarra = (v) => { const t = Math.max(0, Math.min(1, v / meta)); return `hsl(${Math.round(130 * t)}, 70%, ${Math.round(24 + 31 * t)}%)`; };
     if (pct != null) { const t0 = performance.now(), sub = (tt) => { const k = Math.min(1, (tt - t0) / 900); if (visible) pv.textContent = Math.round(pct * k) + '%';
-      if (barra) barra.style.width = Math.max(0, Math.min(100, pct * k)) + '%'; if (k < 1) requestAnimationFrame(sub); }; requestAnimationFrame(sub); }
+      if (barra) { barra.style.width = Math.max(0, Math.min(100, pct * k)) + '%'; barra.style.background = colorBarra(pct * k); } if (k < 1) requestAnimationFrame(sub); }; requestAnimationFrame(sub); }
     if (!visible) return h('div', { class: 'ut-c ut-mini' }, barra ? h('div', { class: 'ut-bar' }, barra) : null); // ojo cerrado: solo la barra
     return h('div', { class: 'ut-c' }, h('div', { class: 'ut-l' }, h('span', { class: 'ut-t' }, titulo), pv), h('div', { class: 'ut-l2' }, barra ? h('div', { class: 'ut-bar' }, barra) : null, pz));
   };
