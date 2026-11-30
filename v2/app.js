@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v54'; // súbela junto con CACHE en sw.js
+const VERSION = 'v55'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -538,7 +538,8 @@ const ojoSvg = (abierto) => { const svg = document.createElementNS('http://www.w
 function tiraUtilidad(d) {
   const enc = document.getElementById('enc'); if (!enc || !d) return;
   const viejo = document.getElementById('utilidad-tira'); if (viejo) viejo.remove();
-  const visible = verUtilidad(), oculto = '•••';
+  if (!verUtilidad()) { document.getElementById('enc').classList.remove('con-ut'); return; } // apagada: se vuelve a prender en Control → Utilidad
+  const visible = true, oculto = '•••';
   // Barra: margen de utilidad (0–100 %). Verde si alcanza la utilidad planeada; roja si va por debajo.
   const tarjeta = (titulo, pct, pesos, metaPct, conBarra) => {
     const pv = h('b', {}, visible ? (pct == null ? '—' : '0%') : oculto), pz = pesos == null ? null : h('span', { class: 'ut-pesos' }, visible ? (pesos < 0 ? '−$' : '$') + Math.round(Math.abs(pesos)).toLocaleString('es-MX') : oculto);
@@ -546,7 +547,7 @@ function tiraUtilidad(d) {
     if (barra) barra.className = pct != null && (metaPct == null ? pct > 0 : pct >= metaPct) ? 'bien' : 'mal';
     if (visible && pct != null) { const t0 = performance.now(), sub = (tt) => { const k = Math.min(1, (tt - t0) / 900); pv.textContent = Math.round(pct * k) + '%';
       if (barra) barra.style.width = Math.max(0, Math.min(100, pct * k)) + '%'; if (k < 1) requestAnimationFrame(sub); }; requestAnimationFrame(sub); }
-    return h('div', { class: 'ut-c', onclick: () => ir('utilidad') }, h('div', { class: 'ut-l' }, h('span', { class: 'ut-t' }, titulo), pv), h('div', { class: 'ut-l2' }, barra ? h('div', { class: 'ut-bar' }, barra) : null, pz));
+    return h('div', { class: 'ut-c' }, h('div', { class: 'ut-l' }, h('span', { class: 'ut-t' }, titulo), pv), h('div', { class: 'ut-l2' }, barra ? h('div', { class: 'ut-bar' }, barra) : null, pz));
   };
   const o = d.obra, metaO = o && o.meta != null && o.venta > 0 ? (100 * o.meta) / o.venta : null;
   const metaT = d.ventaT > 0 && d.metaT != null ? (100 * d.metaT) / d.ventaT : null;
@@ -554,7 +555,7 @@ function tiraUtilidad(d) {
     [
       tarjeta('Esta obra', o ? o.pct : null, o && o.venta > 0 ? o.utilidad : null, metaO, true),
       tarjeta('General', d.pctTotal, d.hayVenta ? d.utilTotal : null, metaT, true)],
-    h('button', { class: 'ojo-ut', 'aria-label': visible ? 'Ocultar utilidad' : 'Mostrar utilidad', onclick: (e) => { e.stopPropagation(); guardado.set('verUtilidad', !visible); tiraUtilidad(d); } }, ojoSvg(visible)));
+    h('button', { class: 'ojo-ut', 'aria-label': 'Apagar utilidad (se prende en Control → Utilidad)', onclick: (e) => { e.stopPropagation(); guardado.set('verUtilidad', false); tiraUtilidad(d); avisar('Utilidad apagada. Se prende en Control → Utilidad.'); } }, ojoSvg(true)));
   enc.classList.add('con-ut');
   $app.prepend(tira);
 }
