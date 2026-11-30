@@ -443,7 +443,7 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
   await p.evaluate(() => { const pr = window.__db.proyectos[0]; pr.precio_venta = 30000; });
   await p.click('nav >> text=Corte'); await p.click('nav >> text=Inicio'); await p.waitForSelector('#utilidad-tira'); await p.waitForTimeout(1100);
   const tu = await p.textContent('#utilidad-tira');
-  ok(tu.includes('Utilidad36%') && tu.includes('General36%$10,800'), 'utilidad: $30,000 venta − $19,200 gastado (compras + mano de obra + proveedor) = 36% y $10,800');
+  ok(tu.includes('% de utilidad36%') && tu.includes('En general36%$10,800'), 'utilidad: $30,000 venta − $19,200 gastado (compras + mano de obra + proveedor) = 36% y $10,800');
   await cap(p, 'utilidad_tira');
   await p.click('.ojo-ut'); await p.waitForTimeout(100);
   ok((await p.textContent('#utilidad-tira')).includes('•••') && !(await p.textContent('#utilidad-tira')).includes('36%'), 'utilidad: el ojito la oculta');

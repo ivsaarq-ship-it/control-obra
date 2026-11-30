@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v50'; // súbela junto con CACHE en sw.js
+const VERSION = 'v51'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -533,6 +533,8 @@ async function datosUtilidad() {
 }
 const verUtilidad = () => guardado.get('verUtilidad') !== false;
 // Tira chica al pie de la franja azul de Inicio: % total, % de esta obra, utilidad general y el ojito para ocultarla.
+const ojoSvg = (abierto) => { const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('width', '20'); svg.setAttribute('height', '20');
+  svg.innerHTML = '<path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.6" fill="currentColor"/>' + (abierto ? '' : '<path d="M4 4l16 16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'); return svg; };
 function tiraUtilidad(d) {
   const enc = document.getElementById('enc'); if (!enc || !d) return;
   const viejo = document.getElementById('utilidad-tira'); if (viejo) viejo.remove();
@@ -544,19 +546,18 @@ function tiraUtilidad(d) {
     if (barra) barra.className = pct != null && (metaPct == null ? pct > 0 : pct >= metaPct) ? 'bien' : 'mal';
     if (visible && pct != null) { const t0 = performance.now(), sub = (tt) => { const k = Math.min(1, (tt - t0) / 900); pv.textContent = Math.round(pct * k) + '%';
       if (barra) barra.style.width = Math.max(0, Math.min(100, pct * k)) + '%'; if (k < 1) requestAnimationFrame(sub); }; requestAnimationFrame(sub); }
-    return h('div', { class: 'ut-c', onclick: () => ir('utilidad') }, h('div', { class: 'ut-l' }, h('span', { class: 'ut-t' }, titulo), pv), h('div', { class: 'ut-l2' }, barra ? h('div', { class: 'ut-bar' }, barra) : null, pz));
+    return h('div', { class: 'ut-c', onclick: () => ir('utilidad') }, h('div', { class: 'ut-t' }, titulo), h('div', { class: 'ut-l' }, pv, pz), barra ? h('div', { class: 'ut-bar' }, barra) : null);
   };
   const o = d.obra, metaO = o && o.meta != null && o.venta > 0 ? (100 * o.meta) / o.venta : null;
   const metaT = d.ventaT > 0 && d.metaT != null ? (100 * d.metaT) / d.ventaT : null;
   const tira = h('div', { id: 'utilidad-tira' },
-    d.hayVenta || !visible ? [
-      tarjeta('Utilidad', d.pctTotal, null, metaT, true),
-      tarjeta('Esta obra', o ? o.pct : null, o && o.venta > 0 ? o.utilidad : null, metaO, true),
-      tarjeta('General', d.pctTotal, d.hayVenta ? d.utilTotal : null, metaT, false)]
-      : h('span', { class: 'chip-ut', onclick: () => ir('utilidad') }, 'Utilidad: toca aquí para capturarla'),
-    h('button', { class: 'ojo-ut', 'aria-label': visible ? 'Ocultar utilidad' : 'Mostrar utilidad', onclick: (e) => { e.stopPropagation(); guardado.set('verUtilidad', !visible); tiraUtilidad(d); } }, visible ? '👁' : '🙈'));
+    [
+      tarjeta('% de utilidad', d.pctTotal, null, metaT, true),
+      tarjeta('De esta obra', o ? o.pct : null, o && o.venta > 0 ? o.utilidad : null, metaO, true),
+      tarjeta('En general', d.pctTotal, d.hayVenta ? d.utilTotal : null, metaT, false)],
+    h('button', { class: 'ojo-ut', 'aria-label': visible ? 'Ocultar utilidad' : 'Mostrar utilidad', onclick: (e) => { e.stopPropagation(); guardado.set('verUtilidad', !visible); tiraUtilidad(d); } }, ojoSvg(visible)));
   enc.classList.add('con-ut');
-  enc.append(tira);
+  $app.prepend(tira);
 }
 // Una obra: venta, utilidad planeada ($ ↔ %) editables; gastado y utilidad real se calculan.
 function filaUtilidad(f) {
@@ -806,7 +807,7 @@ async function pantallaInicio() {
     personal ? tarjetaPersonal(personal) : null,
     h('div', { class: 'sec' }, 'Módulos'),
     h('div', { class: 'modulos' }, MODULOS.map(([t, items]) => h('details', { class: 'mod' }, h('summary', {}, et(t)),
-      h('div', {}, items.map(([nom, v]) => v ? h('button', { onclick: () => ir(v) }, nom) : h('span', { class: 'pronto' }, nom, ' · pronto')))))),
+      h('div', {}, items.map(([nom, v]) => v ? h('button', { onclick: () => ir(v), style: v === 'utilidad' ? 'font-weight:900' : null }, nom) : h('span', { class: 'pronto' }, nom, ' · pronto')))))),
     h('p', { class: 'mu', style: 'text-align:center;margin:8px 0 0' }, `Versión ${VERSION} · `, h('button', { class: 'btn-discreto', onclick: actualizarApp }, 'Buscar actualización')));
   if (est.vista === __v) tiraUtilidad(await datosUtilidad().catch(() => null));
 }
@@ -844,7 +845,7 @@ async function actualizarApp() {
 
 // Módulos de Inicio: 4 rectángulos que se despliegan. Sin pantalla todavía = "pronto".
 const MODULOS = [
-  ['Control', [['Presupuesto vs. gasto real', 'generadores'], ['Materiales y compras', 'materiales'], ['Mano de obra y estimaciones', 'pagos'], ['Utilidad', 'utilidad']]],
+  ['Control', [['Utilidad', 'utilidad'], ['Presupuesto vs. gasto real', 'generadores'], ['Materiales y compras', 'materiales'], ['Mano de obra y estimaciones', 'pagos']]],
   ['Planeación', [['Cronograma de obra', 'avance'], ['Asignación de tareas', 'tareas'], ['Bitácora e incidencias', 'tareas'], ['Evidencia fotográfica', 'avance']]],
   ['Documentación', [['Control de versiones', 'planos'], ['Permisos y licencias', 'tramites'], ['Anotaciones y visor', 'planos'], ['RFIs y cambios', null]]],
   ['Comunicación', [['Reporte en PDF', 'reporte'], ['Canal con cliente', null], ['Sin conexión y permisos', null]]],
