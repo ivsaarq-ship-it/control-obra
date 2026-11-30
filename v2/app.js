@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v52'; // súbela junto con CACHE en sw.js
+const VERSION = 'v53'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -546,15 +546,14 @@ function tiraUtilidad(d) {
     if (barra) barra.className = pct != null && (metaPct == null ? pct > 0 : pct >= metaPct) ? 'bien' : 'mal';
     if (visible && pct != null) { const t0 = performance.now(), sub = (tt) => { const k = Math.min(1, (tt - t0) / 900); pv.textContent = Math.round(pct * k) + '%';
       if (barra) barra.style.width = Math.max(0, Math.min(100, pct * k)) + '%'; if (k < 1) requestAnimationFrame(sub); }; requestAnimationFrame(sub); }
-    return h('div', { class: 'ut-c', onclick: () => ir('utilidad') }, h('div', { class: 'ut-t' }, titulo), h('div', { class: 'ut-l' }, pv, pz), barra ? h('div', { class: 'ut-bar' }, barra) : null);
+    return h('div', { class: 'ut-c', onclick: () => ir('utilidad') }, h('div', { class: 'ut-l' }, h('span', { class: 'ut-t' }, titulo), pv), h('div', { class: 'ut-l2' }, barra ? h('div', { class: 'ut-bar' }, barra) : null, pz));
   };
   const o = d.obra, metaO = o && o.meta != null && o.venta > 0 ? (100 * o.meta) / o.venta : null;
   const metaT = d.ventaT > 0 && d.metaT != null ? (100 * d.metaT) / d.ventaT : null;
   const tira = h('div', { id: 'utilidad-tira' },
     [
-      tarjeta('% de utilidad', d.pctTotal, null, metaT, true),
-      tarjeta('De esta obra', o ? o.pct : null, o && o.venta > 0 ? o.utilidad : null, metaO, true),
-      tarjeta('En general', d.pctTotal, d.hayVenta ? d.utilTotal : null, metaT, false)],
+      tarjeta('Esta obra', o ? o.pct : null, o && o.venta > 0 ? o.utilidad : null, metaO, true),
+      tarjeta('General', d.pctTotal, d.hayVenta ? d.utilTotal : null, metaT, true)],
     h('button', { class: 'ojo-ut', 'aria-label': visible ? 'Ocultar utilidad' : 'Mostrar utilidad', onclick: (e) => { e.stopPropagation(); guardado.set('verUtilidad', !visible); tiraUtilidad(d); } }, ojoSvg(visible)));
   enc.classList.add('con-ut');
   $app.prepend(tira);
