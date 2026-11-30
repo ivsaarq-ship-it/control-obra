@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v63'; // súbela junto con CACHE en sw.js
+const VERSION = 'v64'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -565,7 +565,7 @@ const verUtilidad = () => guardado.get('verUtilidad') !== false;
 // Ojo con pestañas: abierto (se ven las cifras) o cerrado (ocultas).
 const ojoSvg = (abierto) => { const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('viewBox', '0 0 32 24'); svg.setAttribute('width', '28'); svg.setAttribute('height', '21');
   svg.innerHTML = abierto
-    ? '<g stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M16 5V1.5M9.5 6.5 7.5 3.5M22.5 6.5l2-3M4.5 9.5 2 7.5M27.5 9.5 30 7.5"/></g><path d="M3 15c3.5-5.5 8-8 13-8s9.5 2.5 13 8c-3.5 5.5-8 8-13 8S6.5 20.5 3 15z" fill="currentColor"/><circle cx="16" cy="15" r="5.2" fill="#fff"/><circle cx="16" cy="15" r="3.4" fill="currentColor"/><circle cx="17.4" cy="13.6" r="1.1" fill="#fff"/>'
+    ? '<g stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M16 5V1.5M9.5 6.5 7.5 3.5M22.5 6.5l2-3M4.5 9.5 2 7.5M27.5 9.5 30 7.5"/></g><path d="M3 15c3.5-5.5 8-8 13-8s9.5 2.5 13 8c-3.5 5.5-8 8-13 8S6.5 20.5 3 15z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="16" cy="15" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/>'
     : '<path d="M3 9c3.5 5 8 7.5 13 7.5S25.5 14 29 9" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><g stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M16 16.5V21M9.5 15l-2 3.5M22.5 15l2 3.5M5 12.5 2.5 15M27 12.5l2.5 2.5"/></g>';
   return svg; };
 function tiraUtilidad(d) {
