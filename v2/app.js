@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v36'; // súbela junto con CACHE en sw.js
+const VERSION = 'v37'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -1501,13 +1501,16 @@ async function pantallaProyectos() {
     m2n = h('input', { type: 'number', step: 'any', inputmode: 'decimal', placeholder: 'm² de construcción' });
   pintar(selectorProyectos('Proyectos'), est.empresa.nombre,
     proys.filter((p) => p.id === est.proyecto.id).map((p) => {
+      const dirP = campoDireccion(p.ubicacion, p.latitud, p.longitud);
       const nom = vaciarAlTocar(h('input', { value: p.nombre, placeholder: p.nombre })), m2 = h('input', { type: 'number', step: 'any', inputmode: 'decimal', value: p.m2_construccion ?? '', placeholder: 'm² de construcción' });
       return h('div', { class: 'c', style: 'display:grid;gap:8px' },
-        h('div', { class: 'row' }, h('span', {}, h('span', { class: 'b' }, p.nombre), h('div', { class: 'mu' }, 'Editar nombre y m² de este proyecto')), h('span', { class: 'tag t1' }, 'Abierto')),
+        h('div', { class: 'row' }, h('span', {}, h('span', { class: 'b' }, p.nombre), h('div', { class: 'mu' }, 'Editar nombre, m² y dirección de este proyecto')), h('span', { class: 'tag t1' }, 'Abierto')),
         h('div', { class: 'grid2' }, h('label', {}, 'Nombre', nom), h('label', {}, 'm² de construcción', m2)),
+        h('div', { class: 'mu' }, 'Dirección'), dirP.nodo,
         h('button', { class: 'btn o2 chico', onclick: hacer(async () => {
           if (!nom.value.trim()) throw new Error('Escribe el nombre.');
-          await q(sb.from('proyectos').update({ nombre: nom.value.trim(), m2_construccion: n(m2.value) > 0 ? n(m2.value) : null }).eq('id', p.id));
+          await q(sb.from('proyectos').update({ nombre: nom.value.trim(), m2_construccion: n(m2.value) > 0 ? n(m2.value) : null, ubicacion: dirP.valor() || null,
+            latitud: dirP.coords() ? dirP.coords()[0] : null, longitud: dirP.coords() ? dirP.coords()[1] : null }).eq('id', p.id));
         }) }, 'Guardar cambios'),
         proys.length > 1 ? h('button', { class: 'btn o2 chico', onclick: hacer(async () => {
           if (!confirm(`¿Archivar "${p.nombre}"? No se borra nada; deja de aparecer en la lista.`)) throw new Error('Cancelado.');
@@ -1531,22 +1534,88 @@ async function pantallaProyectos() {
     msg);
 }
 
+// ───────── Dirección con ubicación: "mi ubicación actual", elegir en el mapa y ver en Google Maps ─────────
+// El mapa para elegir usa OpenStreetMap (gratis, sin llave). Google Maps se abre para ver el punto.
+async function cargarMapa() {
+  if (window.L) return;
+  await new Promise((ok, mal) => {
+    const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css'; document.head.append(css);
+    const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js';
+    sc.onload = ok; sc.onerror = () => mal(new Error('No se pudo cargar el mapa. Revisa tu señal.')); document.head.append(sc);
+  });
+}
+async function direccionDe(lat, lng) {
+  try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&accept-language=es&zoom=18`);
+    const d = await r.json();
+    if (d && d.address) {
+      const a = d.address, calle = [a.road, a.house_number].filter(Boolean).join(' ');
+      const partes = [calle, a.neighbourhood || a.suburb, a.city || a.town || a.village, a.state, a.postcode].filter(Boolean);
+      if (partes.length) return partes.join(', ');
+    }
+    return (d && d.display_name) || `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+  } catch (e) { return `${lat.toFixed(6)}, ${lng.toFixed(6)}`; }
+}
+const miUbicacion = () => new Promise((ok, mal) => {
+  if (!navigator.geolocation) return mal(new Error('Este celular no da la ubicación.'));
+  navigator.geolocation.getCurrentPosition((pos) => ok([pos.coords.latitude, pos.coords.longitude]),
+    () => mal(new Error('Permite la ubicación para esta app en tu celular.')), { enableHighAccuracy: true, timeout: 15000 });
+});
+function campoDireccion(valor, lat, lng) {
+  let coords = lat != null && lng != null ? [n(lat), n(lng)] : null;
+  const inp = h('input', { value: valor || '', placeholder: 'Calle, número, colonia, ciudad' });
+  const aviso = h('div', { class: 'mu' });
+  const verGoogle = h('a', { class: 'btn-discreto', target: '_blank', rel: 'noopener', hidden: !coords }, 'Ver en Google Maps');
+  const marcar = async (c) => {
+    coords = c; verGoogle.href = `https://www.google.com/maps/search/?api=1&query=${c[0]},${c[1]}`; verGoogle.hidden = false;
+    aviso.textContent = 'Buscando la dirección…'; inp.value = await direccionDe(c[0], c[1]); aviso.textContent = '';
+  };
+  if (coords) verGoogle.href = `https://www.google.com/maps/search/?api=1&query=${coords[0]},${coords[1]}`;
+  const abrirMapa = async () => {
+    aviso.textContent = 'Abriendo mapa…';
+    try { await cargarMapa(); } catch (e) { aviso.textContent = e.message; return; }
+    aviso.textContent = '';
+    const caja = h('div', { class: 'mapa-caja' }), pie = h('div', { class: 'mu' }, 'Toca el mapa o mueve el pin al lugar de la obra.');
+    const velo = h('div', { class: 'velo' });
+    let punto = coords || [19.4326, -99.1332];
+    const usar = h('button', { class: 'btn' }, 'Usar este punto'), cancelar = h('button', { class: 'btn o2' }, 'Cancelar');
+    const panel = h('div', { class: 'mapa-panel', role: 'dialog', 'aria-label': 'Elegir en el mapa' }, h('b', {}, 'Elige el lugar de la obra'), caja, pie, h('div', { class: 'grid2' }, cancelar, usar));
+    document.body.append(velo, panel);
+    const L = window.L, mapa = L.map(caja).setView(punto, coords ? 17 : 5);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(mapa);
+    const pin = L.marker(punto, { draggable: true }).addTo(mapa);
+    pin.on('dragend', () => { const ll = pin.getLatLng(); punto = [ll.lat, ll.lng]; });
+    mapa.on('click', (e) => { punto = [e.latlng.lat, e.latlng.lng]; pin.setLatLng(e.latlng); });
+    if (!coords) miUbicacion().then((c) => { punto = c; pin.setLatLng(c); mapa.setView(c, 17); }).catch(() => {});
+    const cerrar = () => { mapa.remove(); panel.remove(); velo.remove(); };
+    cancelar.onclick = cerrar; velo.onclick = cerrar;
+    usar.onclick = async () => { cerrar(); await marcar(punto); };
+  };
+  const nodo = h('div', { style: 'display:grid;gap:6px' }, inp,
+    h('div', { class: 'grid2' },
+      h('button', { type: 'button', class: 'btn o2 chico', onclick: async () => { aviso.textContent = 'Buscando tu ubicación…'; try { await marcar(await miUbicacion()); } catch (e) { aviso.textContent = e.message; } } }, '📍 Mi ubicación actual'),
+      h('button', { type: 'button', class: 'btn o2 chico', onclick: abrirMapa }, '🗺 Elegir en el mapa')),
+    verGoogle, aviso);
+  return { nodo, valor: () => inp.value.trim(), coords: () => coords };
+}
+
 // ───────── Nuevo proyecto (solo el alta: nombre, m², dirección) ─────────
 async function pantallaNuevoProyecto() {
   const msg = h('p', { class: 'error' });
-  const nombre = h('input', { placeholder: 'Ej. Casa Juárez, Locales Centro' }), ubic = h('input', { placeholder: 'Dirección (opcional)' }),
+  const dir = campoDireccion('');
+  const nombre = h('input', { placeholder: 'Ej. Casa Juárez, Locales Centro' }),
     m2n = h('input', { type: 'number', step: 'any', inputmode: 'decimal', placeholder: 'm² de construcción (opcional)' });
   const tipo = h('select', {}, ['Casa habitación', 'Locales comerciales', 'Departamentos', 'Remodelación', 'Bodega o nave', 'Oficinas', 'Otro'].map((t) => h('option', { value: t }, t)));
   pintar('Nuevo proyecto', est.empresa.nombre,
     h('div', { class: 'c', style: 'display:grid;gap:10px' },
-      h('label', {}, 'Nombre del proyecto u obra', nombre), h('label', {}, 'Dirección', ubic), h('label', {}, 'Tipo de obra', tipo), h('label', {}, 'm² de construcción', m2n),
+      h('label', {}, 'Nombre del proyecto u obra', nombre), h('div', { class: 'b', style: 'font-weight:400;color:var(--mu);font-size:14px' }, 'Dirección'), dir.nodo, h('label', {}, 'Tipo de obra', tipo), h('label', {}, 'm² de construcción', m2n),
       h('button', { class: 'btn', onclick: async (ev) => {
         msg.textContent = '';
         if (!nombre.value.trim()) { msg.textContent = 'Escribe el nombre del proyecto.'; return; }
         ev.target.disabled = true;
         try {
           const id = uuid();
-          await q(sb.from('proyectos').insert({ id, empresa_id: est.empresa.id, nombre: nombre.value.trim(), ubicacion: ubic.value.trim() || null, tipo_obra: tipo.value, m2_construccion: n(m2n.value) > 0 ? n(m2n.value) : null }));
+          await q(sb.from('proyectos').insert({ id, empresa_id: est.empresa.id, nombre: nombre.value.trim(), ubicacion: dir.valor() || null, latitud: dir.coords() ? dir.coords()[0] : null, longitud: dir.coords() ? dir.coords()[1] : null, tipo_obra: tipo.value, m2_construccion: n(m2n.value) > 0 ? n(m2n.value) : null }));
           guardado.set('proyecto', id); avisar('Proyecto creado: agrega o cambia sus conceptos');
           await cargarContexto(); ir('proyectos');
         } catch (e) { msg.textContent = mensaje(e); ev.target.disabled = false; }
