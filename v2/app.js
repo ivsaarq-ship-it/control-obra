@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v77'; // súbela junto con CACHE en sw.js
+const VERSION = 'v78'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -1943,11 +1943,20 @@ async function pantallaMateriales() {
   const lineasV = comprasV.length ? await q(sb.from('compra_lineas').select('compra_id,descripcion').in('compra_id', comprasV.map((c) => c.compra_id)).is('cancelado_en', null)).catch(() => []) : [];
   const provN = Object.fromEntries(provsV.map((p) => [p.id, p.nombre])), msgC = h('p', { class: 'error' });
   const anular = (c) => async (ev) => {
-    const motivo = (window.prompt('¿Por qué la anulas? (se queda guardado el motivo)') || '').trim();
+    const motivo = (window.prompt('¿Por qué la anulas? (se queda guardado el motivo)', 'Prueba') || '').trim();
     if (!motivo) return;
     ev.target.disabled = true; msgC.textContent = '';
-    try { await q(sb.from('compras').update({ estado: 'cancelada', motivo_cancelacion: motivo }).eq('id', c.compra_id)); avisar('Compra anulada'); await cargarContexto(); pantallaMateriales(); }
-    catch (e) { msgC.textContent = mensaje(e); ev.target.disabled = false; }
+    try {
+      // Primero cancela sus pagos y recepciones (con el mismo motivo); luego la compra.
+      const ahora = new Date().toISOString(), marca = { cancelado_en: ahora, motivo_cancelacion: motivo };
+      const pagosC = await q(sb.from('pagos').select('id').eq('compra_id', c.compra_id).is('cancelado_en', null));
+      for (const p of pagosC) await q(sb.from('pagos').update(marca).eq('id', p.id));
+      const lns = await q(sb.from('compra_lineas').select('id').eq('compra_id', c.compra_id));
+      const recs = lns.length ? await q(sb.from('recepciones').select('id').in('compra_linea_id', lns.map((l) => l.id)).is('cancelado_en', null)) : [];
+      for (const r of recs) await q(sb.from('recepciones').update(marca).eq('id', r.id));
+      await q(sb.from('compras').update({ estado: 'cancelada', motivo_cancelacion: motivo }).eq('id', c.compra_id));
+      avisar('Compra anulada'); await cargarContexto(); pantallaMateriales();
+    } catch (e) { msgC.textContent = mensaje(e); ev.target.disabled = false; }
   };
   const mat = Object.fromEntries(mats.map((m) => [m.id, m]));
   const filas = ex.filter((r) => n(r.comprado) || n(r.recibido_neto) || n(r.existencia)).sort((a, b) => (mat[a.material_id] || {}).nombre?.localeCompare((mat[b.material_id] || {}).nombre || '') || 0);
