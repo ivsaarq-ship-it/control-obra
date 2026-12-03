@@ -1,0 +1,31 @@
+# Locales Cali: avance de obra
+
+Bitácora viva del proyecto. Se actualiza con cada foto, nota o dato que subas.
+
+## Datos generales
+- Proyecto: Locales Cali
+- Ubicación: _pendiente_
+- Inicio de obra: _pendiente_
+- Fecha estimada de entrega: _pendiente_
+- Responsable: _pendiente_
+
+## Avance por etapa
+| Etapa | Estado | % | Última actualización | Notas |
+|---|---|---|---|---|
+| Preliminares | Pendiente | 0 | | |
+| Cimentación | Pendiente | 0 | | |
+| Estructura | Pendiente | 0 | | |
+| Albañilería | Pendiente | 0 | | |
+| Instalaciones | Pendiente | 0 | | |
+| Acabados | Pendiente | 0 | | |
+| Entrega | Pendiente | 0 | | |
+
+## Bitácora de registros
+| Fecha | Etapa | Descripción | Fotos | Pendientes |
+|---|---|---|---|---|
+
+## Pendientes y decisiones
+- _pendiente_
+
+## Requerimientos para la app control-obra
+- _pendiente_
