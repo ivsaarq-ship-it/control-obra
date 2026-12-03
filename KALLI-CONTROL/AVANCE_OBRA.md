@@ -30,7 +30,7 @@ Bitácora viva del proyecto. Se actualiza con cada foto, nota o dato que subas.
 ## Bitácora de registros
 | Fecha | Etapa | Descripción | Fotos | Pendientes |
 |---|---|---|---|---|
-| 2026-12-03 | Preliminares | Inicio de trazo y base para trasplante de pata de elefante. Trazo marcado con cinta y estacas; retiro de piedra y tierra; relleno con tierra negra; capa de grava blanca | 4 (`fotos/2026-12-03/`) | Confirmar avance y nivelación |
+| 2026-12-03 | Preliminares | Inicio de trazo y base para trasplante de pata de elefante. Trazo marcado con cinta y estacas; retiro de piedra y tierra; relleno con tierra negra; HAL revuelta con tierra negra (en proceso) | 4 (`fotos/2026-12-03/`) | Confirmar avance y nivelación |
 
 ## Gastos
 | Fecha | Concepto | Monto (MXN) |
