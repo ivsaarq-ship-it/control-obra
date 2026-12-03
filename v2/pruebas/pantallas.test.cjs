@@ -15,7 +15,7 @@ function consulta(tabla) {
   let filas = () => (window.__db[tabla] || []).slice(), filtros = [], unico = false, ins = null, upd = null;
   const api = {
     select() { return api; }, order() { return api; }, limit() { return api; },
-    eq(c, v) { filtros.push((r) => r[c] === v || r[c] === '*'); return api; }, in(c, v) { filtros.push((r) => v.includes(r[c])); return api; }, is(c, v) { filtros.push((r) => r[c] == v); return api; },
+    eq(c, v) { filtros.push((r) => r[c] === v || r[c] === '*'); return api; }, in(c, v) { filtros.push((r) => v.includes(r[c])); return api; }, neq(c, v) { filtros.push((r) => r[c] !== v); return api; }, is(c, v) { filtros.push((r) => r[c] == v); return api; },
     maybeSingle() { unico = true; return api; },
     insert(x) { ins = Array.isArray(x) ? x : [x]; return api; },
     update(x) { upd = x; return api; },

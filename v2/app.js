@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v74'; // súbela junto con CACHE en sw.js
+const VERSION = 'v76'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -501,7 +501,8 @@ function tarjetaPersonal(datos) {
           h('thead', {}, h('tr', {}, h('th', {}, 'Nombre'), dias.map((f, i) => h('th', { class: 'c' + (f === hoy() ? ' hoy' : '') }, DIAS_SEM[i][0] + ' ' + f.slice(8))),
             ['Días', 'Raya', 'Préstamo', 'Pagado', 'Falta'].map((x) => h('th', { class: 'n' }, x)), h('th', {}))),
           h('tbody', {}, filas.map((t) => h('tr', {},
-            h('td', {}, h('b', {}, t.nombre), h('div', { class: 'mu' }, `${t.oficio || ''} · ${fmt(t.sueldo_diario)}/día`)),
+            h('td', {}, h('b', {}, t.nombre), h('div', { class: 'mu' }, `${t.oficio || ''} · ${fmt(t.sueldo_diario)}/día`),
+              h('button', { class: 'btn-discreto', style: 'color:var(--rojo,#b3261e)', onclick: hacer(() => quitarPersona(t.id, t.nombre, t.falta)) }, 'Quitar')),
             dias.map((f) => { const v = t.mis[f]; return h('td', { class: 'c' }, h('button', { class: 'marca m' + (v === undefined ? '' : String(v).replace('.', '')), 'aria-label': `${t.nombre} ${f}`, onclick: marcar(t, f) }, v === undefined ? '·' : MARCA[v])); }),
             h('td', { class: 'n' }, cant(t.dias)), h('td', { class: 'n' }, fmt(t.raya)), h('td', { class: 'n' }, t.prestamo ? dinero(t.prestamo) : '—'),
             h('td', { class: 'n verde' }, fmt(t.pagado)), h('td', { class: 'n' + (t.falta > 0 ? ' rojo' : '') }, fmt(t.falta)),
@@ -933,6 +934,14 @@ function pestanasPagos(actual) {
   return h('div', { class: 'pestanas' }, t('personas', 'Personas'), t('proveedores', 'Proveedores'), t('bitacora', 'Bitácora'),
     h('button', { onclick: () => ir('avance') }, 'Calendario'));
 }
+// "Borrar" gente: no se destruye su historial (pagos), solo deja de aparecer en la app.
+async function quitarPersona(trabajadorId, nombre, falta) {
+  const aviso = falta > 0 ? `${nombre} aún tiene ${fmt(falta)} por pagar. ¿Quitarlo de todos modos?` : `¿Quitar a ${nombre}? Deja de aparecer; sus pagos pasados se conservan.`;
+  if (!window.confirm(aviso)) throw new Error('No se quitó a nadie.');
+  const ahora = new Date().toISOString();
+  await q(sb.from('contratos_mano_obra').update({ archivado_en: ahora }).eq('trabajador_id', trabajadorId));
+  await q(sb.from('trabajadores').update({ archivado_en: ahora }).eq('id', trabajadorId));
+}
 async function pantallaPagos() {
   const __v = est.vista; // si cambias de pantalla mientras carga, esta ya no se pinta
   if (est.tabPagos === 'proveedores') return pantallaProveedores();
@@ -994,7 +1003,8 @@ async function pantallaPagos() {
             if (tipo.value === 'finiquito') await q(sb.rpc('registrar_finiquito', { p_contrato: p.contrato_id, p_caja: caja.value, p_monto: n(monto.value), p_proyecto: pid, p_id: uuid() })); // pago + cierre en una sola operación
             else await q(sb.from('pagos_mano_obra').insert({ id: uuid(), empresa_id: est.empresa.id, contrato_id: p.contrato_id, caja_id: caja.value, tipo: tipo.value, monto: n(monto.value) }));
           }
-        }) }, 'Registrar')));
+        }) }, 'Registrar'),
+        h('button', { class: 'btn-discreto', style: 'color:var(--rojo,#b3261e);justify-self:center', onclick: hacer(() => quitarPersona(p.trabajador_id, p.trabajador, n(p.falta))) }, 'Quitar a esta persona')));
   };
 
   const nom = h('input', { placeholder: 'Nombre' }), oficio = h('input', { placeholder: 'Oficio (maestro, herrero, carpintero…)' });
@@ -1923,10 +1933,21 @@ async function pantallaCompra() {
 // ───────── Materiales ─────────
 async function pantallaMateriales() {
   const __v = est.vista; // si cambias de pantalla mientras carga, esta ya no se pinta
-  const [ex, mats] = await Promise.all([
+  const [ex, mats, comprasV, provsV] = await Promise.all([
     q(sb.from('v_existencias').select('*').eq('proyecto_id', est.proyecto.id)),
     q(sb.from('materiales').select('id,nombre,unidad').eq('empresa_id', est.empresa.id)),
+    q(sb.from('v_compras_resumen').select('compra_id,fecha,proveedor_id,comprometido,pagado,estado').eq('proyecto_id', est.proyecto.id).neq('estado', 'cancelada').order('fecha', { ascending: false }).limit(30)).catch(() => []),
+    q(sb.from('proveedores').select('id,nombre').eq('empresa_id', est.empresa.id)).catch(() => []),
   ]);
+  const lineasV = comprasV.length ? await q(sb.from('compra_lineas').select('compra_id,descripcion').in('compra_id', comprasV.map((c) => c.compra_id)).is('cancelado_en', null)).catch(() => []) : [];
+  const provN = Object.fromEntries(provsV.map((p) => [p.id, p.nombre])), msgC = h('p', { class: 'error' });
+  const anular = (c) => async (ev) => {
+    const motivo = (window.prompt('¿Por qué la anulas? (se queda guardado el motivo)') || '').trim();
+    if (!motivo) return;
+    ev.target.disabled = true; msgC.textContent = '';
+    try { await q(sb.from('compras').update({ estado: 'cancelada', motivo_cancelacion: motivo }).eq('id', c.compra_id)); avisar('Compra anulada'); await cargarContexto(); pantallaMateriales(); }
+    catch (e) { msgC.textContent = mensaje(e); ev.target.disabled = false; }
+  };
   const mat = Object.fromEntries(mats.map((m) => [m.id, m]));
   const filas = ex.filter((r) => n(r.comprado) || n(r.recibido_neto) || n(r.existencia)).sort((a, b) => (mat[a.material_id] || {}).nombre?.localeCompare((mat[b.material_id] || {}).nombre || '') || 0);
   const detalle = h('div');
@@ -1951,6 +1972,11 @@ async function pantallaMateriales() {
     detalle.scrollIntoView({ behavior: 'smooth' });
   }
   pintarSi(__v, 'Materiales', est.proyecto.nombre,
+    h('div', { class: 'c' }, h('h3', {}, 'Compras registradas'),
+      comprasV.length ? comprasV.map((c) => h('div', { class: 'mov' },
+        h('span', {}, (lineasV.filter((l) => l.compra_id === c.compra_id).map((l) => l.descripcion).join(', ') || 'Compra'), h('div', { class: 'mu' }, fechaCorta(c.fecha) + ' · ' + (provN[c.proveedor_id] || 'Sin proveedor') + ' · ' + fmt(c.comprometido))),
+        h('button', { class: 'btn o2 chico', onclick: anular(c) }, 'Anular')))
+        : h('p', { class: 'mu' }, 'No hay compras.'), msgC),
     filas.length ? h('div', { class: 'c', style: 'overflow-x:auto' }, h('table', {},
       h('thead', {}, h('tr', {}, h('th', {}, 'Material'), h('th', {}, 'Local'), h('th', { class: 'n' }, 'Comprado'), h('th', { class: 'n' }, 'Recibido'), h('th', { class: 'n' }, 'Usado'), h('th', { class: 'n' }, 'Queda'))),
       h('tbody', {}, filas.map((r) => { const m = mat[r.material_id] || {}; return h('tr', { onclick: () => acciones(r), style: 'cursor:pointer' },
