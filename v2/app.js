@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v71'; // súbela junto con CACHE en sw.js
+const VERSION = 'v72'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -484,6 +484,10 @@ function tarjetaPersonal(datos) {
     await q(sb.from('pagos_mano_obra').insert({ id: uuid(), empresa_id: est.empresa.id, contrato_id: await contratoDe(t), caja_id: cajaR, tipo: 'raya', monto: t.falta, fecha: hoy() }));
   });
   const nom = h('input', { placeholder: 'Nombre' }), ofi = h('input', { placeholder: 'Oficio (peón, albañil…)' }), sueldo = h('input', { type: 'number', step: 'any', inputmode: 'decimal', placeholder: 'Sueldo por día $' });
+  const diasEst = h('input', { type: 'number', step: 'any', inputmode: 'numeric', placeholder: 'Días que durará el trabajo', hidden: true });
+  const base = h('select', { 'aria-label': 'Sueldo por', onchange: () => {
+    sueldo.placeholder = { dia: 'Sueldo por día $', semana: 'Sueldo por semana $ (se divide entre 6 días)', proyecto: 'Total por el proyecto $' }[base.value]; diasEst.hidden = base.value !== 'proyecto';
+  } }, h('option', { value: 'dia' }, 'Sueldo por día (jornada)'), h('option', { value: 'semana' }, 'Sueldo por semana'), h('option', { value: 'proyecto' }, 'Por proyecto'));
   const pQuien = h('select', {}), pMonto = h('input', { type: 'number', step: 'any', inputmode: 'decimal', placeholder: 'Monto' });
   function dibujar() {
     const { dias, filas } = datos;
@@ -507,11 +511,13 @@ function tarjetaPersonal(datos) {
           : h('p', { class: 'mu' }, 'Agrega a tu personal con su sueldo por día.'),
         h('p', { class: 'mu', style: 'margin:0' }, 'Toca el día: ✓ completo → ½ medio día → ✗ faltó → vacío.'),
         h('details', { class: 'per' }, h('summary', {}, h('b', { style: 'color:var(--nar)' }, '+ Agregar persona')),
-          h('div', { class: 'det' }, nom, ofi, sueldo, h('button', { class: 'btn', onclick: hacer(async () => {
+          h('div', { class: 'det' }, nom, ofi, base, sueldo, diasEst, h('button', { class: 'btn', onclick: hacer(async () => {
             if (!nom.value.trim()) throw new Error('Escribe el nombre.');
-            if (!(n(sueldo.value) > 0)) throw new Error('Escribe el sueldo por día.');
-            await q(sb.from('trabajadores').insert({ id: uuid(), empresa_id: est.empresa.id, nombre: nom.value.trim(), oficio: ofi.value.trim() || null, sueldo_diario: n(sueldo.value) }));
-            nom.value = ''; ofi.value = ''; sueldo.value = '';
+            if (!(n(sueldo.value) > 0)) throw new Error('Escribe el sueldo.');
+            if (base.value === 'proyecto' && !(n(diasEst.value) > 0)) throw new Error('Escribe cuántos días durará el trabajo.');
+            const diario = base.value === 'semana' ? n(sueldo.value) / 6 : base.value === 'proyecto' ? n(sueldo.value) / n(diasEst.value) : n(sueldo.value); // se guarda siempre como sueldo por día
+            await q(sb.from('trabajadores').insert({ id: uuid(), empresa_id: est.empresa.id, nombre: nom.value.trim(), oficio: ofi.value.trim() || null, sueldo_diario: Math.round(diario * 100) / 100 }));
+            nom.value = ''; ofi.value = ''; sueldo.value = ''; diasEst.value = '';
           }) }, 'Agregar'))),
         filas.length ? h('details', { class: 'per' }, h('summary', {}, h('b', { style: 'color:var(--nar)' }, '+ Préstamo o adelanto')),
           h('div', { class: 'det' }, h('div', { class: 'grid2' }, pQuien, pMonto), h('button', { class: 'btn', onclick: hacer(async () => {
