@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v73'; // súbela junto con CACHE en sw.js
+const VERSION = 'v74'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -1146,11 +1146,16 @@ const fechaCorta = (d) => d ? String(d).slice(5).split('-').reverse().join('/') 
 async function pantallaAvance() {
   const __v = est.vista; // si cambias de pantalla mientras carga, esta ya no se pinta
   const pid = est.proyecto.id;
-  const [conceptos, total, registros] = await Promise.all([
+  const [conceptos, total, registros, costos] = await Promise.all([
     q(sb.from('v_avance_concepto').select('*').eq('proyecto_id', pid).order('orden')),
     q(sb.from('v_avance_proyecto').select('*').eq('proyecto_id', pid).maybeSingle()),
     q(sb.from('avances_obra').select('id,concepto_id,fecha,avance,hecho,cancelado_en').eq('proyecto_id', pid).order('fecha', { ascending: false }).limit(15)),
+    q(sb.from('v_costo_concepto').select('concepto_id,presupuesto,costo').eq('proyecto_id', pid)).catch(() => []),
   ]);
+  // Estimado por la app: lo gastado en el concepto contra su presupuesto (tope 100 %). El total pesa cada concepto por su presupuesto.
+  const estim = {}; let pres = 0, avz = 0;
+  for (const k of costos) { const p = n(k.presupuesto); if (k.concepto_id && p > 0) { estim[k.concepto_id] = Math.min(100, Math.round(n(k.costo) / p * 1000) / 10); pres += p; avz += Math.min(n(k.costo), p); } }
+  const estTotal = pres > 0 ? Math.round(avz / pres * 1000) / 10 : null;
   const fotos = await conUrls((await q(sb.from('fotos_obra').select('id,ruta,nota,fecha,concepto_id,cancelado_en').eq('proyecto_id', pid).eq('tipo', 'avance')
     .order('creado_en', { ascending: false }).limit(12)).catch(() => [])).filter((f) => !f.cancelado_en)).catch(() => []);
   const t = total || {}, msg = h('p', { class: 'error' });
@@ -1163,7 +1168,7 @@ async function pantallaAvance() {
   const kpiTxt = (titulo, valor, cls = '') => h('div', { class: 'kpi ' + cls }, h('div', { class: 't' }, titulo), h('div', { class: 'v' }, valor));
   const selC = h('select', { onchange: () => { nuevoC.hidden = selC.value !== '__nuevo'; if (!nuevoC.hidden) nuevoC.focus(); } }, conceptos.map((c) => h('option', { value: c.concepto_id }, c.nombre)), h('option', { value: '__nuevo' }, '+ Escribir un concepto nuevo…'));
   const nuevoC = h('input', { placeholder: 'Nombre del concepto nuevo', hidden: true });
-  const pct = h('input', { type: 'number', min: 0, max: 100, inputmode: 'numeric', placeholder: '% acumulado (0 a 100)' });
+  const pct = h('input', { type: 'number', min: 0, max: 100, inputmode: 'numeric', placeholder: '% acumulado (vacío = lo calcula la app)' });
   const hecho = h('input', { placeholder: 'Qué se hizo (ej. 2 m³, 1 muro)' });
   const fila = (c) => {
     const ini = h('input', { type: 'date', value: c.inicio_plan || '' }), fin = h('input', { type: 'date', value: c.fin_plan || '' });
@@ -1178,6 +1183,8 @@ async function pantallaAvance() {
         h('span', { class: 'df' }, h('b', {}, ar + '%'), h('br'), estado)),
       h('div', { class: 'det' },
         h('div', { class: 'mov' }, h('span', {}, 'Plan a hoy'), h('b', {}, apl == null ? '—' : apl + '%')),
+        estim[c.concepto_id] == null ? null : h('div', { class: 'mov' }, h('span', {}, 'Estimado por la app (gasto vs presupuesto)'), h('b', {}, estim[c.concepto_id] + '%')),
+        estim[c.concepto_id] == null ? null : h('div', { class: 'mov' }, h('span', {}, 'Real − estimado'), h('b', { class: ar - estim[c.concepto_id] < -5 ? 'rojo' : '' }, (ar - estim[c.concepto_id] > 0 ? '+' : '') + Math.round((ar - estim[c.concepto_id]) * 10) / 10 + ' pts')),
         h('div', { class: 'mov' }, h('span', {}, 'Inicio real'), h('b', {}, fechaCorta(c.inicio_real))),
         h('div', { class: 'grid2' }, h('label', {}, 'Inicio plan', ini), h('label', {}, 'Fin plan', fin)),
         h('button', { class: 'btn o2', onclick: hacer(async () => {
@@ -1198,11 +1205,16 @@ async function pantallaAvance() {
         h('figcaption', {}, fechaCorta(f.fecha) + (f.nota ? ' · ' + f.nota : ''))))) : null),
     h('div', { class: 'kpis' }, kpiTxt('Avance real', real + '%'), kpiTxt('Plan a hoy', plan == null ? '—' : plan + '%'),
       kpiTxt('Desvío', desvio == null ? '—' : (desvio > 0 ? '+' : '') + desvio + '%', desvio != null && desvio < 0 ? 'rojo' : '')),
+    estTotal == null ? null : h('div', { class: 'c' }, h('div', { class: 'mov' }, h('span', {}, 'Estimado por la app (gasto vs presupuesto)'), h('b', {}, estTotal + '%')),
+      h('div', { class: 'mov' }, h('span', {}, 'Real registrado (promedio)'), h('b', {}, real + '%')),
+      h('p', { class: 'mu', style: 'margin:6px 0 0' }, 'Al terminar la obra pon el avance real de cada concepto: aquí verás cuánto se desvió la estimación.')),
     h('div', { class: 'c', style: 'display:grid;gap:10px' }, h('div', { class: 'b' }, 'Registrar avance de hoy'),
       h('label', {}, 'Concepto', selC), nuevoC, pct, hecho,
       h('button', { class: 'btn', onclick: hacer(async () => {
-        const v = n(pct.value);
-        if (pct.value === '' || v < 0 || v > 100) throw new Error('Escribe el % acumulado (0 a 100).');
+        const e = estim[selC.value];
+        if (pct.value === '' && e == null) throw new Error('Este concepto no tiene presupuesto para calcular: escribe el % (0 a 100).');
+        const v = pct.value === '' ? e : n(pct.value);
+        if (v < 0 || v > 100) throw new Error('El % va de 0 a 100.');
         let cid = selC.value;
         if (cid === '__nuevo') {
           const nom = nuevoC.value.trim(); if (!nom) throw new Error('Escribe el nombre del concepto nuevo.');
@@ -1210,7 +1222,7 @@ async function pantallaAvance() {
           if (ya) cid = ya.concepto_id;
           else { cid = uuid(); await q(sb.from('conceptos_obra').insert({ id: cid, empresa_id: est.empresa.id, proyecto_id: pid, nombre: nom, etapa: 'otros', orden: 50 })); }
         }
-        await q(sb.from('avances_obra').insert({ id: uuid(), empresa_id: est.empresa.id, proyecto_id: pid, concepto_id: cid, fecha: hoy(), avance: v, hecho: hecho.value.trim() || null }));
+        await q(sb.from('avances_obra').insert({ id: uuid(), empresa_id: est.empresa.id, proyecto_id: pid, concepto_id: cid, fecha: hoy(), avance: v, hecho: hecho.value.trim() || null, notas: e == null ? null : (pct.value === '' ? 'Calculado por la app: ' : 'Estimado por la app: ') + e + '%' }));
       }) }, 'Guardar avance'), msg),
     h('div', { class: 'leyenda' }, h('span', {}, h('i', { style: 'background:var(--borde)' }), 'Plan'), h('span', {}, h('i', { style: 'background:var(--verde)' }), 'Real')),
     Object.keys(ETAPAS).map((et) => { const cs = conceptos.filter((c) => c.etapa === et); return cs.length ? [h('div', { class: 'sec' }, ETAPAS[et]), cs.map(fila)] : null; }),

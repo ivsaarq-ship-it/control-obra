@@ -290,7 +290,7 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
   ok(fo.up && fo.up[1].startsWith(fo.emp + '/') && fo.ins && fo.ins[2][0].tipo === 'avance' && fo.ins[2][0].nota === 'colado de losa' && fo.ins[2][0].ruta === fo.up[1],
      'avance: foto se sube a la carpeta de la empresa y queda registrada con su nota');
   await p.selectOption('.c select >> nth=1', 'ac2');
-  await p.fill('input[placeholder="% acumulado (0 a 100)"]', '35');
+  await p.fill('input[placeholder="% acumulado (vacío = lo calcula la app)"]', '35');
   await p.fill('input[placeholder^="Qué se hizo"]', '2 m³');
   await p.click('button:has-text("Guardar avance")');
   await p.waitForTimeout(300);
