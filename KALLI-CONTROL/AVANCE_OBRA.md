@@ -19,7 +19,7 @@ Bitácora viva del proyecto. Se actualiza con cada foto, nota o dato que subas.
 ## Avance por etapa
 | Etapa | Estado | % | Última actualización | Notas |
 |---|---|---|---|---|
-| Preliminares | Pendiente | 0 | | |
+| Preliminares | En proceso | 0 | 2026-12-03 | Trazo y base para trasplante de pata de elefante |
 | Cimentación | Pendiente | 0 | | |
 | Estructura | Pendiente | 0 | | |
 | Albañilería | Pendiente | 0 | | |
@@ -30,6 +30,7 @@ Bitácora viva del proyecto. Se actualiza con cada foto, nota o dato que subas.
 ## Bitácora de registros
 | Fecha | Etapa | Descripción | Fotos | Pendientes |
 |---|---|---|---|---|
+| 2026-12-03 | Preliminares | Inicio de trazo y base para trasplante de pata de elefante | Pendiente | Confirmar avance y fotos |
 
 ## Pendientes y decisiones
 - _pendiente_
