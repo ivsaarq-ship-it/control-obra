@@ -8,7 +8,13 @@ Bitácora viva del proyecto. Se actualiza con cada foto, nota o dato que subas.
 - Inicio del proyecto: 2026-12-02 (hora de Cali, UTC-5)
 - Inicio de obra: _pendiente_
 - Fecha estimada de entrega: _pendiente_
-- Responsable: _pendiente_
+- Responsable: Arq. Sergio Velasco (sin sueldo)
+
+## Personal
+| Nombre | Rol | Pago | Inicio |
+|---|---|---|---|
+| Arq. Sergio Velasco | Arquitecto responsable | Sin sueldo | 2026-12-02 |
+| Isaac Velasco | Trabajador | $400 MXN/día | 2026-12-02 |
 
 ## Avance por etapa
 | Etapa | Estado | % | Última actualización | Notas |
