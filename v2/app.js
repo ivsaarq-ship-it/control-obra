@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v81'; // súbela junto con CACHE en sw.js
+const VERSION = 'v82'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -885,12 +885,15 @@ function empresaEditable() {
   };
 }
 // Borra lo guardado en el celular y vuelve a bajar la app (por si se quedó una versión vieja).
+// Al actualizar, la app vuelve a la misma pantalla donde estabas (no a Inicio).
+function recordarPantalla() { if (est.vista) guardado.set('volverA', { vista: est.vista, tab: est.tabPagos || null, t: Date.now() }); }
 async function actualizarApp() {
   avisar('Actualizando…');
   try {
     if ('caches' in window) await Promise.all((await caches.keys()).map((k) => caches.delete(k)));
     if (navigator.serviceWorker) await Promise.all((await navigator.serviceWorker.getRegistrations()).map((r) => r.unregister()));
   } catch (e) { /* sigue */ }
+  recordarPantalla();
   location.replace(location.pathname + '?v=' + Date.now());
 }
 
@@ -2206,6 +2209,8 @@ async function arrancar() {
     const { data } = await sb.auth.getSession();
     if (!data.session) return pantallaEntrar();
     if (!(await cargarContexto())) { await crearPrueba(); if (!(await cargarContexto())) return pantallaArranque(); }
+    const v = guardado.get('volverA'); guardado.quitar('volverA');
+    if (v && v.vista && PANTALLAS[v.vista] && Date.now() - v.t < 120000) { est.tabPagos = v.tab || est.tabPagos; est.vista = v.vista; }
     ir(est.vista || 'inicio');
   } catch (e) { pintar('Control de Obra', '', h('p', { class: 'error' }, mensaje(e)), h('button', { class: 'btn o2', onclick: arrancar }, 'Reintentar')); }
 }
@@ -2213,6 +2218,6 @@ sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN' && !est.empresa) arra
 arrancar();
 if ('serviceWorker' in navigator) {
   const habia = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (habia && !window.__recargando) { window.__recargando = true; location.reload(); } });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (habia && !window.__recargando) { window.__recargando = true; recordarPantalla(); location.reload(); } });
   navigator.serviceWorker.register('sw.js').then((r) => r.update()).catch(() => {});
 }

@@ -61,17 +61,18 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   const base = `http://127.0.0.1:${servidor.address().port}/`;
   const nav = await chromium.launch();
   const errores = [];
-  const pagina = async (sesion, voz) => {
+  const pagina = async (sesion, voz, ls) => {
     const p = await nav.newPage({ viewport: { width: 390, height: 844 } });
     p.on('pageerror', (e) => { errores.push(e.message); console.log('ERROR PÁGINA:', e.message); });
     await p.route('**/cdn.jsdelivr.net/**', (r) => r.fulfill({ contentType: 'text/javascript', body: FALSO }));
-    await p.addInitScript(([s, v]) => {
+    await p.addInitScript(([s, v, l]) => {
       window.__sesionInicial = s;
+      if (l) localStorage.setItem('co2:volverA', JSON.stringify({ ...l, t: Date.now() }));
       if (v) {
         const Falso = class { start() { setTimeout(() => { this.onresult({ results: [[{ transcript: v }]] }); this.onend(); }, 10); } };
         Object.defineProperty(window, 'SpeechRecognition', { value: Falso, configurable: true, writable: true });
       }
-    }, [sesion, voz]);
+    }, [sesion, voz, ls]);
     await p.goto(base); return p;
   };
 
@@ -546,7 +547,9 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
   await p.waitForSelector('.pestanas >> text=Proveedores');
   ok(true, 'voz: "llévame a pagos" abre Pagos');
   await p.close();
-
+  p = await pagina({ user: { id: 'u1' } }, null, { vista: 'cajas', tab: null });
+  await p.waitForSelector('text=Meter dinero', { timeout: 8000 }).catch(() => {});
+  ok(await p.isVisible('text=Meter dinero'), 'al actualizar, vuelve a la misma pantalla (no a Inicio)');
   ok(errores.length === 0, 'sin errores en la página' + (errores.length ? ': ' + errores.join(' | ') : ''));
   await nav.close(); servidor.close();
   console.log(n + ' pruebas de pantallas OK');
