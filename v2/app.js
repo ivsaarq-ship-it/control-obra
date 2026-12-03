@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v72'; // súbela junto con CACHE en sw.js
+const VERSION = 'v73'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -1161,7 +1161,8 @@ async function pantallaAvance() {
   };
   const real = n(t.avance_real), plan = t.avance_plan == null ? null : n(t.avance_plan), desvio = plan == null ? null : Math.round((real - plan) * 10) / 10;
   const kpiTxt = (titulo, valor, cls = '') => h('div', { class: 'kpi ' + cls }, h('div', { class: 't' }, titulo), h('div', { class: 'v' }, valor));
-  const selC = h('select', {}, conceptos.map((c) => h('option', { value: c.concepto_id }, c.nombre)));
+  const selC = h('select', { onchange: () => { nuevoC.hidden = selC.value !== '__nuevo'; if (!nuevoC.hidden) nuevoC.focus(); } }, conceptos.map((c) => h('option', { value: c.concepto_id }, c.nombre)), h('option', { value: '__nuevo' }, '+ Escribir un concepto nuevo…'));
+  const nuevoC = h('input', { placeholder: 'Nombre del concepto nuevo', hidden: true });
   const pct = h('input', { type: 'number', min: 0, max: 100, inputmode: 'numeric', placeholder: '% acumulado (0 a 100)' });
   const hecho = h('input', { placeholder: 'Qué se hizo (ej. 2 m³, 1 muro)' });
   const fila = (c) => {
@@ -1198,11 +1199,18 @@ async function pantallaAvance() {
     h('div', { class: 'kpis' }, kpiTxt('Avance real', real + '%'), kpiTxt('Plan a hoy', plan == null ? '—' : plan + '%'),
       kpiTxt('Desvío', desvio == null ? '—' : (desvio > 0 ? '+' : '') + desvio + '%', desvio != null && desvio < 0 ? 'rojo' : '')),
     h('div', { class: 'c', style: 'display:grid;gap:10px' }, h('div', { class: 'b' }, 'Registrar avance de hoy'),
-      h('label', {}, 'Concepto', selC), pct, hecho,
+      h('label', {}, 'Concepto', selC), nuevoC, pct, hecho,
       h('button', { class: 'btn', onclick: hacer(async () => {
         const v = n(pct.value);
         if (pct.value === '' || v < 0 || v > 100) throw new Error('Escribe el % acumulado (0 a 100).');
-        await q(sb.from('avances_obra').insert({ id: uuid(), empresa_id: est.empresa.id, proyecto_id: pid, concepto_id: selC.value, fecha: hoy(), avance: v, hecho: hecho.value.trim() || null }));
+        let cid = selC.value;
+        if (cid === '__nuevo') {
+          const nom = nuevoC.value.trim(); if (!nom) throw new Error('Escribe el nombre del concepto nuevo.');
+          const ya = conceptos.find((c) => c.nombre.trim().toLowerCase() === nom.toLowerCase());
+          if (ya) cid = ya.concepto_id;
+          else { cid = uuid(); await q(sb.from('conceptos_obra').insert({ id: cid, empresa_id: est.empresa.id, proyecto_id: pid, nombre: nom, etapa: 'otros', orden: 50 })); }
+        }
+        await q(sb.from('avances_obra').insert({ id: uuid(), empresa_id: est.empresa.id, proyecto_id: pid, concepto_id: cid, fecha: hoy(), avance: v, hecho: hecho.value.trim() || null }));
       }) }, 'Guardar avance'), msg),
     h('div', { class: 'leyenda' }, h('span', {}, h('i', { style: 'background:var(--borde)' }), 'Plan'), h('span', {}, h('i', { style: 'background:var(--verde)' }), 'Real')),
     Object.keys(ETAPAS).map((et) => { const cs = conceptos.filter((c) => c.etapa === et); return cs.length ? [h('div', { class: 'sec' }, ETAPAS[et]), cs.map(fila)] : null; }),
