@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v69'; // súbela junto con CACHE en sw.js
+const VERSION = 'v70'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -947,6 +947,7 @@ async function pantallaPagos() {
     const tipo = h('select', {}, h('option', { value: 'abono' }, 'Abono'), h('option', { value: 'anticipo' }, 'Anticipo'),
       h('option', { value: 'finiquito' }, 'Finiquito'), h('option', { value: 'prestamo' }, 'Préstamo'));
     const monto = num('Monto'), caja = selCaja(), real = h('input', { type: 'number', min: 0, max: 100, inputmode: 'numeric', value: n(p.avance_real) });
+    const contr = h('input', { type: 'number', min: 0, step: 'any', inputmode: 'decimal', value: n(p.monto_contratado) });
     const ap = n(p.avance_pagado), ar = n(p.avance_real);
     // Comparativa: lo pagado contra lo que realmente lleva.
     const comparar = p.avance_pagado == null ? null
@@ -958,6 +959,10 @@ async function pantallaPagos() {
         h('span', { class: 'df' }, 'Dado ', h('b', { class: 'verde' }, fmt(p.pagado)), h('br'), 'Falta ', h('b', { class: 'rojo' }, fmt(Math.max(0, n(p.falta)))))),
       h('div', { class: 'det' },
         h('div', { class: 'mov' }, h('span', {}, 'Contratado'), dinero(p.monto_contratado, 'b')),
+        h('label', {}, 'Cambiar monto contratado', h('div', { class: 'row' }, contr, h('button', { class: 'btn o2 chico', onclick: hacer(async () => {
+          const v = n(contr.value); if (!(v >= 0)) throw new Error('Escribe un monto válido.');
+          await q(sb.from('contratos_mano_obra').update({ monto_contratado: v }).eq('id', p.contrato_id));
+        }) }, 'Guardar'))),
         h('div', { class: 'mov' }, h('span', {}, 'Préstamos por cobrar'), dinero(p.prestado)),
         h('div', { class: 'mov' }, h('span', {}, 'Avance por pagos (automático)'), h('b', {}, p.avance_pagado == null ? '—' : ap + '%')),
         h('label', {}, 'Avance real (lo pones tú, %)', h('div', { class: 'row' }, real, h('button', { class: 'btn o2 chico', onclick: hacer(async () => {
