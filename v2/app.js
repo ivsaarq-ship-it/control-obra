@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v76'; // súbela junto con CACHE en sw.js
+const VERSION = 'v77'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -1280,7 +1280,7 @@ async function pantallaGeneradores() {
     const g = gens.filter((x) => x.partida_id === p.partida_id), a = insumos.filter((x) => x.partida_id === p.partida_id);
     const gDesc = h('input', { placeholder: 'Eje o tramo (ej. Eje A, 1-3)' }), gPz = num('Pzas', 1), gL = num('Largo'), gA = num('Ancho'), gH = num('Alto');
     const iTipo = h('select', {}, Object.entries(TIPOS_APU).map(([v, t]) => h('option', { value: v }, t)));
-    const iDesc = h('input', { placeholder: 'Insumo (ej. Block 15 cm)' }), iU = h('input', { placeholder: 'Unidad' }), iC = num('Cantidad por unidad'), iP = num('Precio');
+    const iDesc = h('input', { placeholder: 'Insumo (ej. Block 15 cm)' }), iU = h('input', { placeholder: 'Unidad' }), iC = num('Cuánto lleva (por cada unidad)'), iP = num('Lo que te costó (precio)');
     const cant = num('Cantidad', p.cantidad), pu = num('Precio unitario', p.precio_unitario);
     const upd = (cambio) => hacer(async () => { await q(sb.from('partidas').update(cambio).eq('id', p.partida_id)); });
     return h('details', { class: 'per' },
@@ -1308,7 +1308,8 @@ async function pantallaGeneradores() {
           : h('p', { class: 'mu' }, 'Sin insumos todavía.'),
         h('div', { class: 'mov' }, h('b', {}, `Precio por ${p.unidad || 'unidad'}`), h('b', {}, fmt(p.pu_apu),
           p.mano_obra ? h('div', { class: 'mu' }, `material ${fmt(p.materiales)} · mano de obra ${fmt(p.mano_obra)}`) : null)),
-        editable ? [h('div', { class: 'grid2' }, h('label', {}, 'Tipo', iTipo), h('label', {}, 'Unidad', iU)), iDesc, h('div', { class: 'grid2' }, h('label', {}, 'Cantidad por unidad', iC), h('label', {}, 'Precio', iP)),
+        n(p.cantidad_generada) > 0 || n(p.pu_apu) > 0 ? h('div', { class: 'mov', style: 'background:var(--amarillo,#fbe04a);padding:8px;border-radius:8px' }, h('b', {}, `${cant_(p.cantidad_generada)} ${p.unidad || ''} × ${fmt(p.pu_apu)}`), h('b', {}, fmt(n(p.cantidad_generada) * n(p.pu_apu)))) : null,
+        editable ? [h('div', { class: 'grid2' }, h('label', {}, 'Tipo', iTipo), h('label', {}, 'Unidad', iU)), iDesc, h('div', { class: 'grid2' }, h('label', {}, 'Cuánto lleva por ' + (p.unidad || 'unidad'), iC), h('label', {}, 'Precio de ese insumo', iP)),
           h('button', { class: 'btn o2', onclick: hacer(async () => {
             if (!iDesc.value.trim()) throw new Error('Escribe el insumo.');
             await q(sb.from('insumos_apu').insert({ id: uuid(), empresa_id: est.empresa.id, partida_id: p.partida_id, tipo: iTipo.value, descripcion: iDesc.value.trim(),
