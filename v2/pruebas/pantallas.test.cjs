@@ -328,6 +328,10 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
   ok(gm && gm[2][0].largo === 3 && gm[2][0].alto === 2.5 && gm[2][0].ancho === null && gm[2][0].piezas === 1, 'generadores: agrega medida 1 × 3 × 2.5 (sin ancho)');
   ok(await p.evaluate(() => [...document.querySelectorAll('details.per')].some((d) => d.open && d.textContent.includes('Generador (medidas)'))), 'generadores: tras agregar, el concepto sigue abierto');
   await p.waitForTimeout(300);
+  await p.evaluate(() => { window.__llamadas.length = 0; });
+  await p.fill('input[placeholder="Cantidad"]', '1'); await p.fill('input[placeholder="Precio unitario"]', '400');
+  await p.click('button:has-text("Guardar a mano")'); await p.waitForTimeout(400);
+  ok(await p.evaluate(() => window.__llamadas.some((x) => x[0] === 'update' && x[1] === 'partidas' && x[2].cantidad === 1 && x[2].precio_unitario === 400)), 'generadores: "Guardar a mano" guarda lo que escribes (1 × 400)');
   const ups = await p.evaluate(() => window.__llamadas.filter((x) => x[0] === 'update' && x[1] === 'partidas').map((x) => x[2]));
   ok(ups.some((u) => u.cantidad === 32.5) && ups.some((u) => u.precio_unitario === 321), 'generadores: cantidad (32.5 m²) y precio ($321) se aplican solos');
   // 6e. Tareas e incidencias.

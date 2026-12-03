@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v80'; // súbela junto con CACHE en sw.js
+const VERSION = 'v81'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -1292,7 +1292,7 @@ async function pantallaGeneradores(yaSincronizado = false) {
     const iTipo = h('select', {}, Object.entries(TIPOS_APU).map(([v, t]) => h('option', { value: v }, t)));
     const iDesc = h('input', { placeholder: 'Insumo (ej. Block 15 cm)' }), iU = h('input', { placeholder: 'Unidad' }), iC = num('Cuánto lleva (por cada unidad)'), iP = num('Lo que te costó (precio)');
     const cant = num('Cantidad', p.cantidad), pu = num('Precio unitario', p.precio_unitario);
-    const upd = (cambio) => hacer(async () => { await q(sb.from('partidas').update(cambio).eq('id', p.partida_id)); });
+    const upd = (cambio) => hacer(async () => { await q(sb.from('partidas').update(typeof cambio === 'function' ? cambio() : cambio).eq('id', p.partida_id)); });
     est.genAbiertas = est.genAbiertas || new Set();
     return h('details', { class: 'per', open: est.genAbiertas.has(p.partida_id), ontoggle: (ev) => { if (ev.target.open) est.genAbiertas.add(p.partida_id); else est.genAbiertas.delete(p.partida_id); } },
       h('summary', {}, h('span', { style: 'flex:1;min-width:0' }, h('b', {}, (p.clave ? p.clave + ' · ' : '') + p.descripcion), h('div', { class: 'mu' }, `${cant_(p.cantidad)} ${p.unidad || ''} × ${fmt(p.precio_unitario)}`)),
@@ -1329,7 +1329,7 @@ async function pantallaGeneradores(yaSincronizado = false) {
           n(p.pu_apu) > 0 && n(p.pu_apu) !== n(p.precio_unitario)
             ? h('button', { class: 'btn', onclick: upd({ precio_unitario: n(p.pu_apu) }) }, `Usar ${fmt(p.pu_apu)} como precio unitario`) : null,
           h('div', { class: 'grid2' }, h('label', {}, 'Cantidad', cant), h('label', {}, 'Precio unitario', pu)),
-          h('button', { class: 'btn o2', onclick: upd({ cantidad: n(cant.value), precio_unitario: n(pu.value) }) }, 'Guardar a mano')] : null));
+          h('button', { class: 'btn o2', onclick: upd(() => ({ cantidad: n(cant.value), precio_unitario: n(pu.value) })) }, 'Guardar a mano')] : null));
   };
 
   const nDesc = h('input', { placeholder: 'Ej. Muro de block 15 cm' }), nU = h('input', { placeholder: 'Unidad (m², ml, m³, pza)' }), nClave = h('input', { placeholder: 'Clave (ej. 001.1)', value: filtro || '' });
