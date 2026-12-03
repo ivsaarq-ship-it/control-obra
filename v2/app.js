@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v70'; // súbela junto con CACHE en sw.js
+const VERSION = 'v71'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -850,7 +850,7 @@ async function pantallaInicio() {
       compras.slice(0, 5).map((c) => h('div', { class: 'mov' }, h('span', {}, linea1(c.compra_id).descripcion || '—', h('div', { class: 'mu' }, prov[c.proveedor_id] || '')), dinero(c.comprometido)))) : null,
     personal ? tarjetaPersonal(personal) : null,
     h('div', { class: 'sec' }, 'Módulos'),
-    h('div', { class: 'modulos' }, MODULOS.map(([t, items]) => h('details', { class: 'mod' }, h('summary', {}, et(t)),
+    h('div', { class: 'modulos' }, MODULOS.map(([t, items]) => h('details', { class: 'mod', open: guardado.get('modAbierto') === t, ontoggle: (ev) => { if (ev.target.open) guardado.set('modAbierto', t); else if (guardado.get('modAbierto') === t) guardado.quitar('modAbierto'); } }, h('summary', {}, et(t)),
       h('div', {}, items.filter(([, v]) => v).map(([nom, v]) => h('button', { onclick: () => ir(v), style: v === 'utilidad' ? 'font-weight:900' : null }, nom)))))),
     h('p', { class: 'mu', style: 'text-align:center;margin:8px 0 0' }, `Versión ${VERSION} · `, h('button', { class: 'btn-discreto', onclick: actualizarApp }, 'Buscar actualización')));
   if (est.vista === __v) tiraUtilidad(await datosUtilidad().catch(() => null));
