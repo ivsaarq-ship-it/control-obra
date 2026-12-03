@@ -1,9 +1,9 @@
-# Locales Cali: avance de obra
+# KALLI CONTROL: avance de obra
 
 Bitácora viva del proyecto. Se actualiza con cada foto, nota o dato que subas.
 
 ## Datos generales
-- Proyecto: Locales Cali
+- Proyecto: KALLI CONTROL
 - Ubicación: _pendiente_
 - Inicio de obra: _pendiente_
 - Fecha estimada de entrega: _pendiente_
