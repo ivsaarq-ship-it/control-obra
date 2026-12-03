@@ -5,6 +5,7 @@ Bitácora viva del proyecto. Se actualiza con cada foto, nota o dato que subas.
 ## Datos generales
 - Proyecto: KALLI CONTROL
 - Ubicación: _pendiente_
+- Inicio del proyecto: 2026-12-02 (hora de Cali, UTC-5)
 - Inicio de obra: _pendiente_
 - Fecha estimada de entrega: _pendiente_
 - Responsable: _pendiente_
