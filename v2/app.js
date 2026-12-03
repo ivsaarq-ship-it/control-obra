@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v78'; // súbela junto con CACHE en sw.js
+const VERSION = 'v80'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -1244,7 +1244,7 @@ async function pantallaAvance() {
 
 // ───────── Generadores y presupuesto (con precios unitarios) ─────────
 const TIPOS_APU = { material: 'Material', mano_obra: 'Mano de obra', equipo: 'Equipo' };
-async function pantallaGeneradores() {
+async function pantallaGeneradores(yaSincronizado = false) {
   const __v = est.vista; // si cambias de pantalla mientras carga, esta ya no se pinta
   const pid = est.proyecto.id;
   const presupuestos = await q(sb.from('presupuestos').select('id,version,nombre,estado').eq('proyecto_id', pid).is('archivado_en', null).order('version', { ascending: false }));
@@ -1254,6 +1254,16 @@ async function pantallaGeneradores() {
     pres ? q(sb.from('v_partidas_detalle').select('*').eq('presupuesto_id', pres.id).order('orden')) : [],
     q(sb.from('v_proyecto_finanzas').select('comprometido').eq('proyecto_id', pid).maybeSingle()),
   ]);
+  // La cantidad y el precio de cada concepto se toman solos de sus medidas y de su análisis de precio.
+  if (editable && !yaSincronizado) {
+    const cambios = partidas.map((p) => {
+      const c = {};
+      if (n(p.cantidad_generada) > 0 && n(p.cantidad_generada) !== n(p.cantidad)) c.cantidad = n(p.cantidad_generada);
+      if (n(p.pu_apu) > 0 && n(p.pu_apu) !== n(p.precio_unitario)) c.precio_unitario = n(p.pu_apu);
+      return Object.keys(c).length ? [p.partida_id, c] : null;
+    }).filter(Boolean);
+    if (cambios.length) { for (const [id, c] of cambios) await q(sb.from('partidas').update(c).eq('id', id)); return pantallaGeneradores(true); }
+  }
   const filtro = est.filtroClave;
   if (filtro) partidas.splice(0, partidas.length, ...partidas.filter((p) => String(p.clave || '').startsWith(filtro)));
   const ids = partidas.map((p) => p.partida_id);
@@ -1264,7 +1274,7 @@ async function pantallaGeneradores() {
   const msg = h('p', { class: 'error' });
   const hacer = (fn) => async (ev) => {
     msg.textContent = ''; ev.target.disabled = true;
-    try { await fn(); avisar('Guardado'); pantallaGeneradores(); } catch (e) { msg.textContent = mensaje(e); ev.target.disabled = false; }
+    try { const y = window.scrollY; await fn(); avisar('Guardado'); await pantallaGeneradores(); window.scrollTo(0, y); } catch (e) { msg.textContent = mensaje(e); ev.target.disabled = false; } // se queda donde estaba
   };
   const num = (ph, v) => h('input', { type: 'number', step: 'any', inputmode: 'decimal', placeholder: ph, value: v == null ? '' : v });
   const valor = (inp) => (inp.value === '' ? null : n(inp.value));
@@ -1283,7 +1293,8 @@ async function pantallaGeneradores() {
     const iDesc = h('input', { placeholder: 'Insumo (ej. Block 15 cm)' }), iU = h('input', { placeholder: 'Unidad' }), iC = num('Cuánto lleva (por cada unidad)'), iP = num('Lo que te costó (precio)');
     const cant = num('Cantidad', p.cantidad), pu = num('Precio unitario', p.precio_unitario);
     const upd = (cambio) => hacer(async () => { await q(sb.from('partidas').update(cambio).eq('id', p.partida_id)); });
-    return h('details', { class: 'per' },
+    est.genAbiertas = est.genAbiertas || new Set();
+    return h('details', { class: 'per', open: est.genAbiertas.has(p.partida_id), ontoggle: (ev) => { if (ev.target.open) est.genAbiertas.add(p.partida_id); else est.genAbiertas.delete(p.partida_id); } },
       h('summary', {}, h('span', { style: 'flex:1;min-width:0' }, h('b', {}, (p.clave ? p.clave + ' · ' : '') + p.descripcion), h('div', { class: 'mu' }, `${cant_(p.cantidad)} ${p.unidad || ''} × ${fmt(p.precio_unitario)}`)),
         h('span', { class: 'df' }, h('b', {}, fmt(p.importe)))),
       h('div', { class: 'det' },
