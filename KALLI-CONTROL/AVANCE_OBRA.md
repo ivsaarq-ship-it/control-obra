@@ -30,7 +30,7 @@ Bitácora viva del proyecto. Se actualiza con cada foto, nota o dato que subas.
 ## Bitácora de registros
 | Fecha | Etapa | Descripción | Fotos | Pendientes |
 |---|---|---|---|---|
-| 2026-12-04 | Preliminares | Excavación del círculo de trasplante: retiro de pasto en el área; zona con agua acumulada y tubería de riego/manguera en el sitio. Isaac (día 2) | 4 (`fotos/2026-12-04/`) | Confirmar nivel de excavación, drenaje del agua, avance de base |
+| 2026-12-04 | Preliminares | Círculo de trasplante de 2.60 m de diámetro y 0.50 m de altura con base de piedra, sin excavación. Retiro de pasto; zona con agua acumulada. Isaac (día 2) | 4 (`fotos/2026-12-04/`) | Confirmar drenaje del agua y avance de base |
 | 2026-12-03 | Preliminares | Inicio de trazo y base para trasplante de pata de elefante. Trazo marcado con cinta y estacas; retiro de piedra y tierra; relleno con tierra negra; HAL revuelta con tierra negra (en proceso) | 4 (`fotos/2026-12-03/`) | Confirmar avance y nivelación |
 
 ## Gastos
