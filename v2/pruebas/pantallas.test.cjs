@@ -94,7 +94,7 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
     window.__db.v_proyecto_finanzas.push({ proyecto_id: pr.id, pagado: 5400, por_pagar: -200, comprometido: 5200, recibido: 5000, presupuesto_base: 0, cambios_aprobados: 0, cambios_pendientes: 0, presupuesto_vigente: 0 });
     window.__db.v_cajas_saldo.push({ empresa_id: e.id, caja_id: window.__db.cajas[0].id, nombre: 'Caja grande', tipo: 'grande', saldo: -400 });
   });
-  await p.click('nav >> text=Corte'); await p.click('nav >> text=Inicio');
+  await p.click('nav >> text=Más').then(() => p.click('.panel-menu >> text=Corte del día')); await p.click('nav >> text=Inicio');
   await p.waitForSelector('text=Requiere tu atención');
   ok(await p.locator('.neg', { hasText: '−$200.00' }).count() === 1, 'por pagar negativo se ve en rojo (−$200.00)');
   ok(await p.locator('.neg', { hasText: '−$400.00' }).count() === 1, 'caja en negativo se ve en rojo (−$400.00)');
@@ -107,8 +107,8 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
       { compra_id: 'c2', proyecto_id: pr.id, proveedor_id: 'pv1', fecha: '2026-11-02', comprometido: -258.72, recibido: -258.72, pagado: -258.72, por_pagar: 0, anticipo_sin_recibir: 0 });
     window.__db.compra_lineas.push({ compra_id: 'c1', descripcion: 'Cemento gris', local_id: null }, { compra_id: 'c2', descripcion: 'Devolución kit', local_id: null });
   });
-  await p.click('nav >> text=Corte'); await p.click('nav >> text=Inicio');
-  await p.click('nav >> text=Corte'); await p.click('nav >> text=Inicio');
+  await p.click('nav >> text=Más').then(() => p.click('.panel-menu >> text=Corte del día')); await p.click('nav >> text=Inicio');
+  await p.click('nav >> text=Más').then(() => p.click('.panel-menu >> text=Corte del día')); await p.click('nav >> text=Inicio');
   await p.waitForSelector('summary:has-text("Proveedores")');
   ok((await p.textContent('.kpis')).includes('$26.00'), 'costo por m² arriba: $5,200 / 200 m² = $26.00');
   ok(await p.isVisible('text=1 cambio(s) por aprobar') && await p.isVisible('text=1 compra(s) por pagar'), 'alertas reales: cambios por aprobar y compras por pagar');
@@ -120,7 +120,8 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   }
 
   // Barra de abajo: solo texto (Inicio, Avance, micrófono, Ticket, Corte).
-  ok((await p.locator('nav#nav button').allInnerTexts()).map((t) => t.trim()).join('|') === 'Inicio|Avance||Ticket|Corte', 'barra de abajo: Inicio, Avance, micrófono, Ticket, Corte');
+  ok((await p.locator('nav#nav button').allInnerTexts()).map((t) => t.trim()).join('|') === 'Inicio|Dinero|+|Obra|Más', 'barra de abajo: Inicio, Dinero, +, Obra, Más');
+  await p.click('nav .mas'); await p.waitForSelector('.hoja'); await cap(p, 'hoja_mas'); await p.click('.velo', { position: { x: 10, y: 10 } });
   // Módulos: 4 rectángulos que se despliegan.
   ok(await p.locator('.mod summary').count() === 4, 'módulos: Control, Planeación, Documentación, Comunicación');
   await p.click('summary:has-text("Documentación")');
@@ -130,7 +131,7 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   ok(!(await p.isVisible('text=RFIs y cambios')) && await p.isVisible('.mod button:has-text("Reporte en PDF")'), 'módulo se despliega y oculta lo pendiente (RFIs)');
   // Corte del día y botón atrás.
   await p.evaluate(() => { window.__db.v_compras_resumen.push({ compra_id: 'c3', proyecto_id: window.__db.proyectos[0].id, proveedor_id: 'pv1', fecha: new Date().toLocaleDateString('en-CA'), comprometido: 800, pagado: 500, por_pagar: 300 }); });
-  await p.click('nav >> text=Corte');
+  await p.click('nav >> text=Más').then(() => p.click('.panel-menu >> text=Corte del día'));
   await p.waitForSelector('text=Compras de hoy');
   await cap(p, 'corte');
   ok(await p.isVisible('text=Ferretería Centro') && (await p.textContent('.kpis')).includes('$800.00'), 'corte del día: suma solo las compras de hoy ($800)');
@@ -160,7 +161,7 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   ok(await p.isVisible('text=Guardar cambios'), 'proyectos: se ve la lista con m² editables');
   await p.click('nav >> text=Inicio');
   // 4. Compra: no guarda si falta algo; luego manda todo en un solo paso.
-  await p.click('nav >> text=Ticket');
+  await p.click('nav .mas').then(() => p.click('.hoja >> text=Compra de material'));
   await p.waitForSelector('text=Guardar compra');
   await p.click('text=Guardar compra');
   ok((await p.textContent('.error')).includes('qué compraste'), 'sin datos no guarda y dice qué falta');
@@ -278,7 +279,7 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
       { concepto_id: 'ac2', proyecto_id: pr.id, nombre: 'Concreto', etapa: 'obra_negra', orden: 3, inicio_plan: '2026-11-20', fin_plan: '2026-12-05', avance_real: 20, avance_plan: 60 });
     window.__db.v_avance_proyecto.push({ proyecto_id: pr.id, avance_real: 60, avance_plan: 80, conceptos: 2 });
   });
-  await p.click('nav >> text=Avance');
+  await p.click('nav >> text=Obra');
   await p.waitForSelector('text=Registrar avance de hoy');
   await cap(p, 'avance');
   ok(await p.isVisible('text=Terminado 09/11') && await p.isVisible('.tag.t3:has-text("Atrasado")'), 'avance: cimentación terminada y concreto atrasado (20% vs 60%)');
@@ -400,7 +401,7 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
   ok(await p.evaluate(() => window.__llamadas.some((x) => x[0] === 'insert' && x[1] === 'contratos_proveedor' && x[2][0].presupuesto === 20000 && x[2][0].clave === '001')), 'proveedor: presupuesto $20,000 ligado a la clave 001 de Generadores');
   await p.evaluate(() => { const pr = window.__db.proyectos[0]; window.__db.proveedores.push({ id: 'pvh', empresa_id: window.__db.empresas[0].id, nombre: 'Herrería Ruiz', giro: 'herreria', telefono: '3311' });
     window.__db.v_contratos_proveedor.push({ contrato_id: 'kh', proyecto_id: pr.id, proveedor_id: 'pvh', presupuesto: 20000, anticipo: 8000, pagado: 10000, saldo: 10000, clave: '001', extras: [{ campo: 'Plazo', valor: '3 semanas' }] }); });
-  await p.click('nav >> text=Corte'); await p.click('nav >> text=Inicio'); await p.waitForSelector('.proveedores');
+  await p.click('nav >> text=Más').then(() => p.click('.panel-menu >> text=Corte del día')); await p.click('nav >> text=Inicio'); await p.waitForSelector('.proveedores');
   if (!(await p.evaluate(() => document.querySelector('.proveedores').open))) await p.click('.proveedores > summary');
   await p.click('.giros summary:has-text("Herrería")'); await p.click('summary:has-text("Herrería Ruiz")');
   ok(await p.locator('.saldo-caja b.rojo:has-text("$10,000.00")').first().isVisible() && await p.locator('text=3 semanas').count() === 1, 'proveedor: presupuesto, anticipo, saldo y campos extra');
@@ -422,7 +423,7 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
   await p.click('button:has-text("Ver todas")'); await p.click('nav >> text=Inicio'); await p.waitForSelector('.proveedores');
   await p.evaluate(() => { window.__db.tramites_obra.push({ id: 'tr1', proyecto_id: window.__db.proyectos[0].id, tipo: 'licencia', estado: 'aprobado', folio: 'LC-123',
     fecha_vencimiento: new Date(Date.now() + 10 * 864e5).toLocaleDateString('en-CA'), archivado_en: null }); });
-  await p.click('nav >> text=Corte'); await p.click('nav >> text=Inicio'); await p.waitForSelector('#app >> text=Calendario de obra');
+  await p.click('nav >> text=Más').then(() => p.click('.panel-menu >> text=Corte del día')); await p.click('nav >> text=Inicio'); await p.waitForSelector('#app >> text=Calendario de obra');
   ok(await p.isVisible('text=Licencia de construcción por vencer'), 'inicio: avisa licencia por vencer');
   await p.evaluate((t) => { const d = [...document.querySelectorAll('.mod')].find((x) => x.querySelector('summary').textContent.includes(t)); if (!d.open) d.querySelector('summary').click(); }, 'Documentación'); await p.waitForTimeout(350); await p.click('.mod button:has-text("Permisos y licencias")');
   await p.waitForSelector('summary:has-text("CFE provisional de obra")');
@@ -438,7 +439,7 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
 
   // 6h. Personal: asistencia de la semana y raya.
   await p.evaluate(() => { const e = window.__db.empresas[0].id; window.__db.trabajadores.push({ id: 'w1', empresa_id: e, nombre: 'Chuy', oficio: 'Peón', sueldo_diario: 450, archivado_en: null }); });
-  await p.click('nav >> text=Corte'); await p.click('nav >> text=Inicio'); await p.waitForSelector('summary:has-text("Personal")');
+  await p.click('nav >> text=Más').then(() => p.click('.panel-menu >> text=Corte del día')); await p.click('nav >> text=Inicio'); await p.waitForSelector('summary:has-text("Personal")');
   await p.click('summary:has-text("Personal")');
   await cap(p, 'personal');
   ok(await p.locator('table.raya thead th.c').count() === 6, 'personal: tabla de lunes a sábado');
@@ -448,7 +449,7 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
     window.__db.asistencias.length = 0;
     const lunes = (() => { const x = new Date(); if (x.getDay() === 0) x.setDate(x.getDate() - 1); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; })();
     [1, 1, 0.5].forEach((v, i) => { const f = new Date(lunes); f.setDate(lunes.getDate() + i); window.__db.asistencias.push({ proyecto_id: pr, trabajador_id: 'w1', fecha: f.toLocaleDateString('en-CA'), valor: v }); }); });
-  await p.click('nav >> text=Corte'); await p.click('nav >> text=Inicio'); await p.waitForSelector('summary:has-text("Personal")');
+  await p.click('nav >> text=Más').then(() => p.click('.panel-menu >> text=Corte del día')); await p.click('nav >> text=Inicio'); await p.waitForSelector('summary:has-text("Personal")');
   ok((await p.textContent('.personal summary')).includes('$1,125.00'), 'personal: 2.5 días × $450 = $1,125 por pagar');
   const dia = new Date().getDay();
   if ([4, 5, 6].includes(dia)) ok(await p.isVisible('text=Para el sábado necesitas $1,125.00 para las rayas'), 'personal: jueves a sábado avisa cuánto sacar para rayas');
@@ -469,13 +470,13 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
 
   // 6j. Utilidad: tira en Inicio con ojito y sección en Control.
   await p.evaluate(() => { const pr = window.__db.proyectos[0]; pr.precio_venta = 30000; });
-  await p.click('nav >> text=Corte'); await p.click('nav >> text=Inicio'); await p.waitForSelector('#utilidad-tira'); await p.waitForTimeout(1100);
+  await p.click('nav >> text=Más').then(() => p.click('.panel-menu >> text=Corte del día')); await p.click('nav >> text=Inicio'); await p.waitForSelector('#utilidad-tira'); await p.waitForTimeout(1100);
   const tu = await p.textContent('#utilidad-tira');
   ok(tu.includes('General36%$10,800'), 'utilidad: $30,000 venta − $19,200 gastado (compras + mano de obra + proveedor) = 36% y $10,800');
   await cap(p, 'utilidad_tira');
   await p.click('.ojo-ut'); await p.waitForTimeout(100);
   ok(await p.isVisible('#utilidad-tira') && (await p.textContent('#utilidad-tira')).trim() === '›' && await p.locator('.ut-mini .ut-bar i').count() === 2, 'utilidad: ojo cerrado deja solo las barras, sin letras ni cifras');
-  await p.click('nav >> text=Corte'); await p.click('nav >> text=Inicio'); await p.waitForSelector('#utilidad-tira'); await p.waitForTimeout(500);
+  await p.click('nav >> text=Más').then(() => p.click('.panel-menu >> text=Corte del día')); await p.click('nav >> text=Inicio'); await p.waitForSelector('#utilidad-tira'); await p.waitForTimeout(500);
   ok(!(await p.textContent('#utilidad-tira')).includes('%'), 'utilidad: oculta sigue oculta al volver a Inicio');
   await cap(p, 'utilidad_oculta');
   await p.evaluate((t) => { const d = [...document.querySelectorAll('.mod')].find((x) => x.querySelector('summary').textContent.includes(t)); if (!d.open) d.querySelector('summary').click(); }, 'Control'); await p.waitForTimeout(350); await p.click('.mod button:has-text("Utilidad")');
@@ -510,8 +511,8 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
   // 7. Voz: llena el borrador y NO guarda.
   p = await pagina({ user: { id: 'u1' } }, '3 cubetas de pintura por 2700 en Comex, lo debo, ya llegó');
   await p.evaluate(() => { /* la base falsa se reinicia por página */ });
-  await p.waitForSelector('#app >> text=Calendario de obra'); await p.click('nav >> text=Ticket');
-  await p.click('nav .mic');
+  await p.waitForSelector('#app >> text=Calendario de obra'); await p.click('nav .mas').then(() => p.click('.hoja >> text=Compra de material'));
+  await p.click('nav .mas').then(() => p.click('.hoja >> text=Hablar'));
   await p.waitForSelector('text=Borrador de voz');
   const v = await p.evaluate(() => JSON.parse(localStorage.getItem('co2:borrador_compra')));
   ok(v.lineas[0].descripcion === 'pintura' && v.lineas[0].precio_unitario === 900 && v.pago === 'no' && v.ya_llego === true && v.proveedor_nombre === 'Comex',
@@ -520,7 +521,7 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
   await p.close();
 
   p = await pagina({ user: { id: 'u1' } }, 'qué onda cómo estás');
-  await p.waitForSelector('#app >> text=Calendario de obra'); await p.click('nav .mic'); await p.waitForTimeout(400);
+  await p.waitForSelector('#app >> text=Calendario de obra'); await p.click('nav .mas').then(() => p.click('.hoja >> text=Hablar')); await p.waitForTimeout(400);
   ok(await p.isVisible('#app >> text=Calendario de obra') && !(await p.isVisible('text=Compra / ticket')), 'voz: si no entiende, se queda donde estás (no abre compras)');
   await p.close();
   // 9. Lectura de presupuesto (Excel → partidas, total, anticipo) y PDF (totales).
@@ -538,12 +539,12 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
 
   // 8. Asistente de voz: órdenes, no solo compras.
   p = await pagina({ user: { id: 'u1' } }, 'enséñame las fotos de prueba del día 28');
-  await p.waitForSelector('#app >> text=Calendario de obra'); await p.click('nav .mic');
+  await p.waitForSelector('#app >> text=Calendario de obra'); await p.click('nav .mas').then(() => p.click('.hoja >> text=Hablar'));
   await p.waitForSelector('.pestanas button.on:has-text("Día")');
   ok(await p.evaluate(() => /-28$/.test(document.querySelector('#titulo').textContent) || document.querySelector('#app').textContent.includes('28')), 'voz: "enséñame las fotos del día 28" abre el calendario en ese día');
   await p.close();
   p = await pagina({ user: { id: 'u1' } }, 'llévame a pagos');
-  await p.waitForSelector('#app >> text=Calendario de obra'); await p.click('nav .mic');
+  await p.waitForSelector('#app >> text=Calendario de obra'); await p.click('nav .mas').then(() => p.click('.hoja >> text=Hablar'));
   await p.waitForSelector('.pestanas >> text=Proveedores');
   ok(true, 'voz: "llévame a pagos" abre Pagos');
   await p.close();
