@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v84'; // súbela junto con CACHE en sw.js
+const VERSION = 'v85'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -192,6 +192,22 @@ async function ejecutarVoz(texto) {
       if (!ok) return avisar('No se registró nada.');
       await q(sb.from('asistencias').upsert({ empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, trabajador_id: tr.id, fecha: f, valor }, { onConflict: 'trabajador_id,fecha' }));
       hablar(`Listo, ${tr.nombre}: ${valor === 1 ? 'día completo' : valor === 0.5 ? 'medio día' : 'faltó'}.`); return ir('inicio');
+    }
+  }
+  // Abono a una persona: "págale 150 a Isaac", "abónale 300 a Pedro".
+  if (/\b(pagale|abonale|abona|abono|adelanto|dale)\b/.test(t)) {
+    const mm = t.replace(/(\d)[,](\d{3})/g, '$1$2').match(/(\d+(?:\.\d+)?)\s*(mil)?/);
+    const tr = mm && (await q(sb.from('trabajadores').select('id,nombre').eq('empresa_id', est.empresa.id).is('archivado_en', null)).catch(() => []))
+      .find((x) => sinAcentos(x.nombre).split(/\s+/).filter((w) => w.length >= 3).some((w) => ts.includes(' ' + sonido(w))));
+    if (tr) {
+      const monto = Number(mm[1]) * (mm[2] ? 1000 : 1);
+      const caja = await dialogoOperacion('Confirmar abono por voz', [['Proyecto', est.proyecto.nombre], ['Persona', tr.nombre], ['Concepto', 'Abono'], ['Importe', fmt(monto)]]);
+      if (!caja) return avisar('No se registró nada.');
+      const ks = await q(sb.from('contratos_mano_obra').select('id').eq('proyecto_id', est.proyecto.id).eq('trabajador_id', tr.id).is('archivado_en', null)).catch(() => []);
+      let kid = ks[0] && ks[0].id;
+      if (!kid) { kid = uuid(); await q(sb.from('contratos_mano_obra').insert({ id: kid, empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, trabajador_id: tr.id, forma_pago: 'dia', monto_contratado: 0 })); }
+      await q(sb.from('pagos_mano_obra').insert({ id: uuid(), empresa_id: est.empresa.id, contrato_id: kid, caja_id: caja, tipo: 'abono', monto }));
+      hablar(`Listo, abono de ${monto} pesos a ${tr.nombre}.`); est.tabPagos = 'personas'; return ir('pagos');
     }
   }
   // Avance: "avance de preliminares 20 por ciento".

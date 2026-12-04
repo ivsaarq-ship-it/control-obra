@@ -557,6 +557,11 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
   await mic(p); await p.waitForSelector('[role=dialog]:has-text("Confirmar avance por voz")'); await p.click('[role=dialog] button:has-text("Confirmar")'); await p.waitForTimeout(500);
   ok(await p.evaluate(() => window.__llamadas.some((x) => x[0] === 'insert' && x[1] === 'avances_obra' && x[2][0].avance === 20)), 'voz: "avance de concreto 20 por ciento" registra 20 % con confirmación');
   await p.close();
+  p = await pagina({ user: { id: 'u1' } }, 'pagale 150 a isaac');
+  await p.evaluate(() => window.__db.trabajadores.push({ id: 't2', empresa_id: '*', nombre: 'Isaac Velasco', sueldo_diario: 400, archivado_en: null }));
+  await mic(p); await p.waitForSelector('[role=dialog]:has-text("Confirmar abono por voz")'); await p.click('[role=dialog] button:has-text("Confirmar")'); await p.waitForTimeout(600);
+  ok(await p.evaluate(() => window.__llamadas.some((x) => x[0] === 'insert' && x[1] === 'pagos_mano_obra' && x[2][0].monto === 150 && x[2][0].tipo === 'abono')), 'voz: "págale 150 a Isaac" registra el abono con confirmación');
+  await p.close();
   p = await pagina({ user: { id: 'u1' } }, 'isaac trabajo hoy');
   await p.evaluate(() => window.__db.trabajadores.push({ id: 't1', empresa_id: '*', nombre: 'Isaac Velasco', sueldo_diario: 400, archivado_en: null }));
   await mic(p); await p.waitForSelector('[role=dialog]:has-text("Confirmar asistencia por voz")'); await p.click('[role=dialog] button:has-text("Confirmar")'); await p.waitForTimeout(500);
