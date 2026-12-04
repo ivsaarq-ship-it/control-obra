@@ -443,8 +443,11 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
   await p.click('summary:has-text("Personal")');
   await cap(p, 'personal');
   ok(await p.locator('table.raya thead th.c').count() === 6, 'personal: tabla de lunes a sábado');
-  await p.click('button[aria-label^="Chuy"] >> nth=0'); await p.waitForTimeout(300);
-  ok(await p.evaluate(() => window.__llamadas.some((x) => x[0] === 'insert' && x[1] === 'asistencias' && x[2][0].valor === 1 && x[2][0].trabajador_id === 'w1')), 'personal: tocar el día marca día completo');
+  await p.click('button[aria-label^="Chuy"] >> nth=0'); await p.click('.hoja >> text=Día completo'); await p.waitForTimeout(300);
+  ok(await p.evaluate(() => window.__llamadas.some((x) => x[0] === 'insert' && x[1] === 'asistencias' && x[2][0].valor === 1 && x[2][0].trabajador_id === 'w1')), 'personal: tocar el día y elegir "Día completo"');
+  await p.evaluate(() => { window.__llamadas.length = 0; });
+  await p.click('button[aria-label^="Chuy"] >> nth=1'); await p.click('.hoja >> text=Medio día'); await p.waitForTimeout(300);
+  ok(await p.evaluate(() => window.__llamadas.some((x) => x[1] === 'asistencias' && JSON.stringify(x[2]).includes('"valor":0.5'))), 'personal: opción "Medio día" guarda 0.5');
   await p.evaluate(() => { const pr = window.__db.proyectos[0].id; const d = [...document.querySelectorAll('table.raya thead th.c')].length;
     window.__db.asistencias.length = 0;
     const lunes = (() => { const x = new Date(); if (x.getDay() === 0) x.setDate(x.getDate() - 1); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; })();

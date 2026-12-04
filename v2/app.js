@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v87'; // súbela junto con CACHE en sw.js
+const VERSION = 'v88'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -227,16 +227,16 @@ async function ejecutarVoz(texto) {
   }
   // Asistencia: "Isaac trabajó hoy", "Isaac medio día ayer", "Isaac faltó".
   if (/\b(trabajo|trabajaron|vino|vinieron|asistio|asistieron|llego|llegaron|estuvo|estuvieron|presente|medio dia|mediodia|media jornada|dia completo|dia entero|falto|faltaron|no vino|no llego|no fue|no asistio)\b/.test(t)) {
-    const tr = (await q(sb.from('trabajadores').select('id,nombre,sueldo_diario').eq('empresa_id', est.empresa.id).is('archivado_en', null)).catch(() => []))
+    const trs = (await q(sb.from('trabajadores').select('id,nombre,sueldo_diario').eq('empresa_id', est.empresa.id).is('archivado_en', null)).catch(() => []))
       .filter((x) => x.sueldo_diario != null)
-      .find((x) => sinAcentos(x.nombre).split(/\s+/).filter((w) => w.length >= 3).some((w) => ts.includes(' ' + sonido(w))));
-    if (tr) {
+      .filter((x) => sinAcentos(x.nombre).split(/\s+/).filter((w) => w.length >= 3).some((w) => ts.includes(' ' + sonido(w))));
+    if (trs.length) {
       const valor = /\b(falto|faltaron|no vino|no llego|no fue|no asistio)\b/.test(t) ? 0 : /\b(medio dia|mediodia|media jornada)\b/.test(t) ? 0.5 : 1;
       const f = interpretarVoz(texto).fecha || hoy();
-      const ok = await dialogoOperacion('Confirmar asistencia por voz', [['Proyecto', est.proyecto.nombre], ['Persona', tr.nombre], ['Día', f], ['Asistencia', valor === 1 ? 'Día completo' : valor === 0.5 ? 'Medio día' : 'Faltó']], { conCaja: false });
+      const ok = await dialogoOperacion('Confirmar asistencia por voz', [['Proyecto', est.proyecto.nombre], ['Personas', trs.map((x) => x.nombre).join(', ')], ['Día', f], ['Asistencia', valor === 1 ? 'Día completo' : valor === 0.5 ? 'Medio día' : 'Faltó']], { conCaja: false });
       if (!ok) return avisar('No se registró nada.');
-      await q(sb.from('asistencias').upsert({ empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, trabajador_id: tr.id, fecha: f, valor }, { onConflict: 'trabajador_id,fecha' }));
-      hablar(`Listo, ${tr.nombre}: ${valor === 1 ? 'día completo' : valor === 0.5 ? 'medio día' : 'faltó'}.`); return ir('inicio');
+      for (const tr of trs) await q(sb.from('asistencias').upsert({ empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, trabajador_id: tr.id, fecha: f, valor }, { onConflict: 'trabajador_id,fecha' }));
+      hablar(`Listo, ${trs.map((x) => x.nombre).join(' y ')}: ${valor === 1 ? 'día completo' : valor === 0.5 ? 'medio día' : 'faltó'}.`); return ir('inicio');
     }
   }
   // Abono a una persona: "págale 150 a Isaac", "abónale 300 a Pedro".
@@ -578,11 +578,20 @@ function tarjetaPersonal(datos) {
   const recargar = async () => { const d = await datosPersonal(); datos = d; dibujar(); };
   const hacer = (fn) => async (ev) => { msg.textContent = ''; if (ev && ev.target) ev.target.disabled = true;
     try { await fn(); await recargar(); } catch (e) { msg.textContent = mensaje(e); if (ev && ev.target) ev.target.disabled = false; } };
-  const marcar = (t, f) => hacer(async () => {
-    const actual = t.mis[f], sig = actual === undefined ? 1 : actual === 1 ? 0.5 : actual === 0.5 ? 0 : null;  // ✓ → ½ → ✗ → vacío
-    if (sig === null) await q(sb.from('asistencias').delete().eq('trabajador_id', t.id).eq('fecha', f));
-    else await q(sb.from('asistencias').upsert({ empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, trabajador_id: t.id, fecha: f, valor: sig }, { onConflict: 'trabajador_id,fecha' }));
-  });
+  const poner = (t, f, valor) => hacer(async () => {
+    if (valor === null) await q(sb.from('asistencias').delete().eq('trabajador_id', t.id).eq('fecha', f));
+    else await q(sb.from('asistencias').upsert({ empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, trabajador_id: t.id, fecha: f, valor }, { onConflict: 'trabajador_id,fecha' }));
+  })({ target: {} });
+  // Tocar un día abre las opciones: día completo, medio día, faltó o quitar.
+  const marcar = (t, f) => () => {
+    document.querySelectorAll('.hoja, .velo').forEach((x) => x.remove());
+    const cerrar = () => { hoja.remove(); velo.remove(); };
+    const velo = h('div', { class: 'velo', onclick: cerrar });
+    const op = (simbolo, color, texto, valor) => h('button', { class: 'op', onclick: () => { cerrar(); poner(t, f, valor); } }, h('span', { class: 'ic2', style: 'background:' + color }, simbolo), texto);
+    const hoja = h('div', { class: 'hoja', role: 'dialog', 'aria-label': 'Asistencia' }, h('div', { class: 'mu' }, `${t.nombre} · ${f}`),
+      op('✓', '#2e9d57', 'Día completo', 1), op('½', '#e8891d', 'Medio día', 0.5), op('✗', '#c62828', 'Faltó', 0), op('·', '#6b7886', 'Quitar marca', null));
+    document.body.append(velo, hoja);
+  };
   const contratoDe = async (t) => {
     if (t.contrato) return t.contrato;
     const id = uuid();
@@ -621,7 +630,7 @@ function tarjetaPersonal(datos) {
           h('tfoot', {}, h('tr', { class: 'tot' }, h('td', { colspan: dias.length + 2 }, 'Total semana'), h('td', { class: 'n' }, fmt(filas.reduce((a, f) => a + f.raya, 0))),
             h('td', {}), h('td', { class: 'n' }, fmt(filas.reduce((a, f) => a + f.pagado, 0))), h('td', { class: 'n' }, fmt(datos.falta)), h('td', {}))))) 
           : h('p', { class: 'mu' }, 'Agrega a tu personal con su sueldo por día.'),
-        h('p', { class: 'mu', style: 'margin:0' }, 'Toca el día: ✓ completo → ½ medio día → ✗ faltó → vacío.'),
+        h('p', { class: 'mu', style: 'margin:0' }, 'Toca un día y elige: completo, medio día o faltó.'),
         h('details', { class: 'per' }, h('summary', {}, h('b', { style: 'color:var(--nar)' }, '+ Agregar persona')),
           h('div', { class: 'det' }, nom, ofi, base, sueldo, diasEst, h('button', { class: 'btn', onclick: hacer(async () => {
             if (!nom.value.trim()) throw new Error('Escribe el nombre.');
