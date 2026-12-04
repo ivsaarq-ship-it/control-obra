@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v83'; // súbela junto con CACHE en sw.js
+const VERSION = 'v84'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -170,6 +170,42 @@ async function ejecutarVoz(texto) {
       hablar(`Listo, abono de ${monto} pesos a ${prov.nombre}.`);
     } else hablar(`Listo, ${prov.nombre}.`);
     est.provAbierto = true; est.abrirProv = prov.id; return ir('inicio');
+  }
+  // Gasto sencillo: "gasto de jal de tierra negra 150" → abre la compra con ese renglón (no guarda hasta que tú confirmes).
+  if (/\b(gasto|gaste|gastos)\b/.test(t)) {
+    const limpio = t.replace(/(\d)[,](\d{3})/g, '$1$2'), mm = limpio.match(/(\d+(?:\.\d+)?)\s*(mil)?/);
+    if (mm) {
+      const monto = Number(mm[1]) * (mm[2] ? 1000 : 1);
+      const desc = limpio.replace(/\$?\d+(?:\.\d+)?\s*(mil)?/g, ' ').replace(/\b(registra|anota|agrega|apunta|gasto|gastos|gaste|pesos|mxn|son|fueron)\b/g, ' ').replace(/\s+/g, ' ').trim().replace(/^((un|el|los|las|de|en|por|del)\s+)+/, '').replace(/(\s+(de|en|por|a|son))+$/, '');
+      if (desc) { est.dictadoPendiente = `compre 1 pieza de ${desc} por ${monto}`; hablar(`Listo, gasto de ${desc} por ${monto} pesos. Revísalo y guárdalo.`); return ir('compra'); }
+    }
+  }
+  // Asistencia: "Isaac trabajó hoy", "Isaac medio día ayer", "Isaac faltó".
+  if (/\b(trabajo|trabajaron|vino|vinieron|asistio|medio dia|falto|faltaron|no vino)\b/.test(t)) {
+    const tr = (await q(sb.from('trabajadores').select('id,nombre,sueldo_diario').eq('empresa_id', est.empresa.id).is('archivado_en', null)).catch(() => []))
+      .filter((x) => x.sueldo_diario != null)
+      .find((x) => sinAcentos(x.nombre).split(/\s+/).filter((w) => w.length >= 3).some((w) => ts.includes(' ' + sonido(w))));
+    if (tr) {
+      const valor = /\b(falto|faltaron|no vino)\b/.test(t) ? 0 : /\bmedio dia\b/.test(t) ? 0.5 : 1;
+      const f = interpretarVoz(texto).fecha || hoy();
+      const ok = await dialogoOperacion('Confirmar asistencia por voz', [['Proyecto', est.proyecto.nombre], ['Persona', tr.nombre], ['Día', f], ['Asistencia', valor === 1 ? 'Día completo' : valor === 0.5 ? 'Medio día' : 'Faltó']], { conCaja: false });
+      if (!ok) return avisar('No se registró nada.');
+      await q(sb.from('asistencias').upsert({ empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, trabajador_id: tr.id, fecha: f, valor }, { onConflict: 'trabajador_id,fecha' }));
+      hablar(`Listo, ${tr.nombre}: ${valor === 1 ? 'día completo' : valor === 0.5 ? 'medio día' : 'faltó'}.`); return ir('inicio');
+    }
+  }
+  // Avance: "avance de preliminares 20 por ciento".
+  const pc = t.match(/(\d{1,3}(?:\.\d+)?)\s*(?:%|por ciento|porciento)/);
+  if (pc && /\b(avance|avanzo|llevamos|lleva|va)\b/.test(t)) {
+    const palabras = (c) => sinAcentos(c.nombre).split(/\s+/).filter((w) => w.length >= 4 && !GENERICAS.has(w));
+    const mejor = est.conceptos.map((c) => [c, palabras(c).filter((w) => ts.includes(' ' + sonido(w))).length]).filter(([, k]) => k > 0).sort((a, b) => b[1] - a[1])[0];
+    if (mejor && Number(pc[1]) >= 0 && Number(pc[1]) <= 100) {
+      const c = mejor[0], pct = Number(pc[1]);
+      const ok = await dialogoOperacion('Confirmar avance por voz', [['Proyecto', est.proyecto.nombre], ['Concepto', c.nombre], ['Avance acumulado', pct + '%']], { conCaja: false });
+      if (!ok) return avisar('No se registró nada.');
+      await q(sb.from('avances_obra').insert({ id: uuid(), empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, concepto_id: c.id, fecha: hoy(), avance: pct, hecho: 'Dictado por voz' }));
+      hablar(`Listo, ${c.nombre} al ${pct} por ciento.`); return ir('avance');
+    }
   }
   const v = interpretarVoz(texto);
   if (v.compra) { est.dictadoPendiente = texto; return ir('compra'); }   // solo si suena a compra
