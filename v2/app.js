@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v86'; // súbela junto con CACHE en sw.js
+const VERSION = 'v87'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -115,7 +115,7 @@ function hablar(txt) { try { const u = new SpeechSynthesisUtterance(txt); u.lang
 function escucharComando() {
   const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!Rec) return avisar('Este navegador no permite dictar. Usa Chrome.');
-  const r = new Rec(), mic = document.querySelector('nav .mas'); r.lang = 'es-MX'; r.interimResults = false;
+  const r = new Rec(), mic = document.querySelector('nav .mic-flota'); r.lang = 'es-MX'; r.interimResults = false;
   if (mic) mic.classList.add('oyendo'); avisar('Te escucho…');
   r.onresult = (e) => ejecutarVoz(e.results[0][0].transcript);
   r.onerror = () => avisar('No te escuché. Intenta otra vez.');
@@ -331,8 +331,7 @@ function abrirHoja() {
     op('#e8891d', '🧱', 'Compra de material', () => ir('compra')),
     op('#2e9d57', '$', 'Pago (persona o proveedor)', () => ir('pagos')),
     op('#0f5e9c', '%', 'Avance de obra', () => ir('avance')),
-    op('#6b4fbb', '📷', 'Foto', () => ir('avance')),
-    op('#14293f', '🎤', 'Hablar (voz)', escucharComando));
+    op('#6b4fbb', '📷', 'Foto', () => ir('avance')));
   document.body.append(velo, hoja);
 }
 function menu() {
@@ -342,7 +341,8 @@ function menu() {
   $nav.hidden = false;
   $nav.replaceChildren(boton(['inicio', 'Inicio']), boton(['pagos', 'Dinero']),
     h('button', { class: 'mas', title: 'Registrar', 'aria-label': 'Registrar algo nuevo', onclick: abrirHoja }, '+'),
-    boton(['avance', 'Obra']), h('button', { class: 'masmenu', onclick: abrirMenuGeneral }, 'Más'));
+    boton(['avance', 'Obra']), h('button', { class: 'masmenu', onclick: abrirMenuGeneral }, 'Más'),
+    h('button', { class: 'mic-flota', title: 'Háblale a la app', 'aria-label': 'Háblale a la app', onclick: escucharComando }, ic('mic')));
   const lado = [['inicio', 'Tablero', 'casa'], ['compra', 'Compras', 'ticket'], ['materiales', 'Materiales', 'mat'], ['pagos', 'Pagos a personas', 'pasar'], ['cajas', 'Cajas', 'caja'],
     ['calendario', 'Calendario de obra', 'cal'], ['avance', 'Avance de obra', 'cal'], ['corte', 'Corte del día', 'tabla'], ['tareas', 'Tareas e incidencias', 'alerta'], ['planos', 'Planos y documentos', 'tabla'], ['tramites', 'Permisos y licencias', 'ok'], ['reporte', 'Reporte en PDF', 'tabla'], ['proyectos', 'Proyectos', 'casa']];
   document.getElementById('side').replaceChildren(h('div', { class: 'logo' }, 'Control de Obra'),

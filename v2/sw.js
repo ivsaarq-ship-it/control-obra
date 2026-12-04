@@ -1,6 +1,6 @@
 // Permite instalar la app y abrirla aunque la señal sea mala: si internet tarda más de 4 s, abre la última versión guardada.
 // La librería de Supabase (otro dominio, versión fija) también se guarda para no quedarse en la pantalla de inicio.
-const CACHE = 'co2-v86', LIBS = 'co2-libs-v1', BASE = ['./', 'index.html', 'app.js', 'voz.js', 'manifest.json'];
+const CACHE = 'co2-v87', LIBS = 'co2-libs-v1', BASE = ['./', 'index.html', 'app.js', 'voz.js', 'manifest.json'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(BASE)).catch(() => {})); self.skipWaiting(); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k !== LIBS).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 

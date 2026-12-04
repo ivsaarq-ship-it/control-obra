@@ -120,7 +120,7 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   }
 
   // Barra de abajo: solo texto (Inicio, Avance, micrófono, Ticket, Corte).
-  ok((await p.locator('nav#nav button').allInnerTexts()).map((t) => t.trim()).join('|') === 'Inicio|Dinero|+|Obra|Más', 'barra de abajo: Inicio, Dinero, +, Obra, Más');
+  ok((await p.locator('nav#nav button').allInnerTexts()).map((t) => t.trim()).filter(Boolean).join('|') === 'Inicio|Dinero|+|Obra|Más', 'barra de abajo: Inicio, Dinero, +, Obra, Más');
   await p.click('nav .mas'); await p.waitForSelector('.hoja'); await cap(p, 'hoja_mas'); await p.click('.velo', { position: { x: 10, y: 10 } });
   // Módulos: 4 rectángulos que se despliegan.
   ok(await p.locator('.mod summary').count() === 4, 'módulos: Control, Planeación, Documentación, Comunicación');
@@ -512,7 +512,7 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
   p = await pagina({ user: { id: 'u1' } }, '3 cubetas de pintura por 2700 en Comex, lo debo, ya llegó');
   await p.evaluate(() => { /* la base falsa se reinicia por página */ });
   await p.waitForSelector('#app >> text=Calendario de obra'); await p.click('nav .mas').then(() => p.click('.hoja >> text=Compra de material'));
-  await p.click('nav .mas').then(() => p.click('.hoja >> text=Hablar'));
+  await p.click('.mic-flota');
   await p.waitForSelector('text=Borrador de voz');
   const v = await p.evaluate(() => JSON.parse(localStorage.getItem('co2:borrador_compra')));
   ok(v.lineas[0].descripcion === 'pintura' && v.lineas[0].precio_unitario === 900 && v.pago === 'no' && v.ya_llego === true && v.proveedor_nombre === 'Comex',
@@ -521,7 +521,7 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
   await p.close();
 
   p = await pagina({ user: { id: 'u1' } }, 'qué onda cómo estás');
-  await p.waitForSelector('#app >> text=Calendario de obra'); await p.click('nav .mas').then(() => p.click('.hoja >> text=Hablar')); await p.waitForTimeout(400);
+  await p.waitForSelector('#app >> text=Calendario de obra'); await p.click('.mic-flota'); await p.waitForTimeout(400);
   ok(await p.isVisible('#app >> text=Calendario de obra') && !(await p.isVisible('text=Compra / ticket')), 'voz: si no entiende, se queda donde estás (no abre compras)');
   await p.close();
   // 9. Lectura de presupuesto (Excel → partidas, total, anticipo) y PDF (totales).
@@ -539,16 +539,16 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
 
   // 8. Asistente de voz: órdenes, no solo compras.
   p = await pagina({ user: { id: 'u1' } }, 'enséñame las fotos de prueba del día 28');
-  await p.waitForSelector('#app >> text=Calendario de obra'); await p.click('nav .mas').then(() => p.click('.hoja >> text=Hablar'));
+  await p.waitForSelector('#app >> text=Calendario de obra'); await p.click('.mic-flota');
   await p.waitForSelector('.pestanas button.on:has-text("Día")');
   ok(await p.evaluate(() => /-28$/.test(document.querySelector('#titulo').textContent) || document.querySelector('#app').textContent.includes('28')), 'voz: "enséñame las fotos del día 28" abre el calendario en ese día');
   await p.close();
   p = await pagina({ user: { id: 'u1' } }, 'llévame a pagos');
-  await p.waitForSelector('#app >> text=Calendario de obra'); await p.click('nav .mas').then(() => p.click('.hoja >> text=Hablar'));
+  await p.waitForSelector('#app >> text=Calendario de obra'); await p.click('.mic-flota');
   await p.waitForSelector('.pestanas >> text=Proveedores');
   ok(true, 'voz: "llévame a pagos" abre Pagos');
   await p.close();
-  const mic = async (pg) => { await pg.waitForSelector('#app >> text=Calendario de obra'); await pg.click('nav .mas'); await pg.click('.hoja >> text=Hablar'); };
+  const mic = async (pg) => { await pg.waitForSelector('#app >> text=Calendario de obra'); await pg.click('.mic-flota'); };
   p = await pagina({ user: { id: 'u1' } }, 'gasto de jal de tierra negra 150');
   await mic(p); await p.waitForSelector('#titulo:has-text("ompra")', { timeout: 8000 }).catch(() => {}); await p.waitForTimeout(900);
   ok(await p.evaluate(() => [...document.querySelectorAll('input')].some((i) => /jal de tierra negra/.test(i.value)) && [...document.querySelectorAll('input')].some((i) => i.value === '150')), 'voz: "gasto de jal de tierra negra 150" llena la compra (sin guardar)');
