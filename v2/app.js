@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v85'; // súbela junto con CACHE en sw.js
+const VERSION = 'v86'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -109,7 +109,7 @@ const sonido = (t) => sinAcentos(t).replace(/ll/g, 'l').replace(/qu/g, 'c').repl
 const GENERICAS = new Set(['locales', 'local', 'obra', 'obras', 'casa', 'proyecto', 'proyectos', 'de', 'del', 'la', 'el', 'los', 'las', 'y']);
 const VISTAS_VOZ = [['foto', 'calendario'], ['calendario', 'calendario'], ['dia', 'calendario'], ['pago', 'pagos'], ['raya', 'inicio'], ['personal', 'inicio'], ['generador', 'generadores'],
   ['presupuesto', 'generadores'], ['avance', 'avance'], ['corte', 'corte'], ['proveedor', 'inicio'], ['tarea', 'tareas'], ['incidencia', 'tareas'], ['plano', 'planos'],
-  ['documento', 'planos'], ['permiso', 'tramites'], ['licencia', 'tramites'], ['reporte', 'reporte'], ['material', 'materiales'], ['caja', 'cajas'], ['utilidad', 'utilidad'], ['inicio', 'inicio']];
+  ['documento', 'planos'], ['permiso', 'tramites'], ['licencia', 'tramites'], ['reporte', 'reporte'], ['material', 'materiales'], ['caja', 'cajas'], ['utilidad', 'utilidad'], ['ganancia', 'utilidad'], ['dinero', 'pagos'], ['persona', 'pagos'], ['trabajador', 'pagos'], ['gente', 'pagos'], ['raya', 'inicio'], ['compras', 'materiales'], ['ticket', 'compra'], ['bitacora', 'pagos'], ['juntas', 'tareas'], ['pendiente', 'tareas'], ['calendario', 'calendario'], ['inicio', 'inicio']];
 const MESES_VOZ = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 function hablar(txt) { try { const u = new SpeechSynthesisUtterance(txt); u.lang = 'es-MX'; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) { /* sin voz */ } }
 function escucharComando() {
@@ -141,16 +141,61 @@ function interpretarVoz(texto) {
     }
   }
   const vista = (VISTAS_VOZ.find(([k]) => new RegExp('\\b' + k).test(t)) || [])[1] || null;
-  const ordena = /\b(ve|vete|ir|abre|abreme|ensename|muestrame|muestra|dirigete|cambia|cambiate|pasate|llevame|ver|quiero|enseña|abrir|cambiar|regresa)\b/.test(t);
+  const ordena = /\b(ve|vete|ir|abre|abreme|ensename|muestrame|muestra|dirigete|cambia|cambiate|pasate|llevame|ver|quiero|enseña|abrir|cambiar|regresa|entra|entrar|ponme|vamos|dame|vuelve|volver|regresame|abrime|mostrar|llevarme)\b/.test(t);
   const compra = /\b(compre|compra|pague|bulto|bultos|precio|cubeta|cubetas|kilo|kilos|metro|metros|pieza|piezas|llego)\b/.test(t) && !ordena;
   return { proyecto, fecha, vista, compra, esOrden: !compra && (ordena || !!proyecto || !!vista || !!fecha) };
 }
+// "ciento cincuenta" → 150 · "dos mil quinientos" → 2500 · "veinte por ciento" → 20 por ciento
+const N_UNI = { cero: 0, uno: 1, una: 1, un: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10, once: 11, doce: 12, trece: 13, catorce: 14, quince: 15,
+  dieciseis: 16, diecisiete: 17, dieciocho: 18, diecinueve: 19, veinte: 20, veintiun: 21, veintiuno: 21, veintidos: 22, veintitres: 23, veinticuatro: 24, veinticinco: 25, veintiseis: 26, veintisiete: 27, veintiocho: 28, veintinueve: 29,
+  treinta: 30, cuarenta: 40, cincuenta: 50, sesenta: 60, setenta: 70, ochenta: 80, noventa: 90, cien: 100, ciento: 100, doscientos: 200, trescientos: 300, cuatrocientos: 400, quinientos: 500, seiscientos: 600, setecientos: 700, ochocientos: 800, novecientos: 900 };
+function numerosEnPalabras(texto) {
+  const orig = String(texto).split(/\s+/).filter(Boolean), ps = orig.map((w) => sinAcentos(w).replace(/[,;.:!?]+$/, '')), salida = [];
+  let total = 0, cur = 0, activo = false, ultimoNum = false, punt = '';
+  const esN = (w) => w !== undefined && (w in N_UNI || w === 'mil' || w === 'millon' || w === 'millones');
+  const vaciar = () => { if (activo) salida.push(String(total + cur) + punt); total = 0; cur = 0; activo = false; ultimoNum = false; punt = ''; };
+  const pu = (i) => (orig[i].match(/[,;.:!?]+$/) || [''])[0];
+  for (let i = 0; i < ps.length; i++) {
+    const w = ps[i];
+    if (w === 'mil') { total += (cur || 1) * 1000; cur = 0; activo = true; ultimoNum = true; punt = pu(i); continue; }
+    if (w === 'millon' || w === 'millones') { total += (cur || 1) * 1e6; cur = 0; activo = true; ultimoNum = true; punt = pu(i); continue; }
+    if (w in N_UNI) {
+      if (w === 'ciento' && ps[i - 1] === 'por') { vaciar(); salida.push(orig[i]); continue; } // "por ciento"
+      if ((w === 'un' || w === 'una' || w === 'uno') && !ultimoNum && ps[i + 1] !== 'mil' && ps[i + 1] !== 'millon') { vaciar(); salida.push(orig[i]); continue; } // "un gasto"
+      cur += N_UNI[w]; activo = true; ultimoNum = true; punt = pu(i); continue;
+    }
+    if (w === 'y' && activo && esN(ps[i + 1])) continue;
+    vaciar(); salida.push(orig[i]);
+  }
+  vaciar();
+  return salida.join(' ');
+}
+// Preguntas: "cuánto llevo gastado", "cuánto debo", "cuánto hay en caja", "cuánto avance llevamos".
+async function responderPregunta(t) {
+  if (!/\b(cuanto|cuantos|que tanto|como vamos|como va|dime|dame)\b/.test(t)) return false;
+  const pid = est.proyecto.id, fin = await q(sb.from('v_proyecto_finanzas').select('presupuesto_vigente,comprometido,pagado,por_pagar').eq('proyecto_id', pid).maybeSingle()).catch(() => null);
+  let r = null;
+  if (/\b(caja|cajas|saldo|dinero tengo|dinero hay|hay en)\b/.test(t)) {
+    const cs = await q(sb.from('v_cajas_saldo').select('nombre,saldo').eq('empresa_id', est.empresa.id)).catch(() => []);
+    r = cs.length ? cs.map((c) => `${c.nombre}: ${fmt(c.saldo)}`).join(' · ') : 'No hay cajas.';
+  } else if (/\b(debo|debemos|adeudo|por pagar|pendiente de pago|falta por pagar|falta pagar)\b/.test(t)) r = `Por pagar: ${fmt(n(fin && fin.por_pagar))}`;
+  else if (/\b(gast|invert|comprometid|llevo en compras|costado)/.test(t)) r = `Llevas gastado ${fmt(n(fin && fin.comprometido))} y pagado ${fmt(n(fin && fin.pagado))}`;
+  else if (/\bpresupuesto\b/.test(t)) r = `Presupuesto: ${fmt(n(fin && fin.presupuesto_vigente))}`;
+  else if (/\b(avance|avanzado|avanzamos|vamos|llevamos de obra)\b/.test(t)) {
+    const a = await q(sb.from('v_avance_proyecto').select('avance_real').eq('proyecto_id', pid).maybeSingle()).catch(() => null);
+    r = `Avance de obra: ${n(a && a.avance_real)}%`;
+  }
+  if (!r) return false;
+  hablar(r); avisar('🎤 ' + r); return true;
+}
 async function ejecutarVoz(texto) {
+  texto = numerosEnPalabras(texto);
   const t = sinAcentos(texto), ts = ' ' + sonido(texto) + ' ';
   // PDF / imprimir el reporte de avance
   if (/\b(pdf|imprime|imprimeme|imprimir|mandame|manda|enviame)\b/.test(t) && /\b(reporte|avance|pdf)\b/.test(t)) {
     est.imprimir = true; est.repDesde = null; est.repHasta = null; hablar('Listo, te preparo el reporte de avance al día de hoy en PDF.'); return ir('reporte');
   }
+  if (await responderPregunta(t)) return;
   // Proveedores por nombre: "reporte de Ruvalcaba", "súmale 5000 a Ruvalcaba"
   const provs = await q(sb.from('proveedores').select('id,nombre,giro').eq('empresa_id', est.empresa.id).is('archivado_en', null)).catch(() => []);
   const prov = provs.find((p) => sinAcentos(p.nombre).split(/\s+/).filter((w) => w.length >= 4 && !GENERICAS.has(w)).some((w) => ts.includes(' ' + sonido(w))));
@@ -172,21 +217,21 @@ async function ejecutarVoz(texto) {
     est.provAbierto = true; est.abrirProv = prov.id; return ir('inicio');
   }
   // Gasto sencillo: "gasto de jal de tierra negra 150" → abre la compra con ese renglón (no guarda hasta que tú confirmes).
-  if (/\b(gasto|gaste|gastos)\b/.test(t)) {
+  if (/\b(gasto|gaste|gastos|me costo|costo|me cobraron|salio en|invertimos|inverti)\b/.test(t)) {
     const limpio = t.replace(/(\d)[,](\d{3})/g, '$1$2'), mm = limpio.match(/(\d+(?:\.\d+)?)\s*(mil)?/);
     if (mm) {
       const monto = Number(mm[1]) * (mm[2] ? 1000 : 1);
-      const desc = limpio.replace(/\$?\d+(?:\.\d+)?\s*(mil)?/g, ' ').replace(/\b(registra|anota|agrega|apunta|gasto|gastos|gaste|pesos|mxn|son|fueron)\b/g, ' ').replace(/\s+/g, ' ').trim().replace(/^((un|el|los|las|de|en|por|del)\s+)+/, '').replace(/(\s+(de|en|por|a|son))+$/, '');
+      const desc = limpio.replace(/\$?\d+(?:\.\d+)?\s*(mil)?/g, ' ').replace(/\b(registra|registrame|anota|anotame|agrega|agregame|apunta|apuntame|pon|ponme|gasto|gastos|gaste|costo|me|cobraron|salio|invertimos|inverti|pesos|peso|mxn|son|fueron|fue|que|se|nos)\b/g, ' ').replace(/\s+/g, ' ').trim().replace(/^((un|el|los|las|de|en|por|del)\s+)+/, '').replace(/(\s+(de|en|por|a|son))+$/, '');
       if (desc) { est.dictadoPendiente = `compre 1 pieza de ${desc} por ${monto}`; hablar(`Listo, gasto de ${desc} por ${monto} pesos. Revísalo y guárdalo.`); return ir('compra'); }
     }
   }
   // Asistencia: "Isaac trabajó hoy", "Isaac medio día ayer", "Isaac faltó".
-  if (/\b(trabajo|trabajaron|vino|vinieron|asistio|medio dia|falto|faltaron|no vino)\b/.test(t)) {
+  if (/\b(trabajo|trabajaron|vino|vinieron|asistio|asistieron|llego|llegaron|estuvo|estuvieron|presente|medio dia|mediodia|media jornada|dia completo|dia entero|falto|faltaron|no vino|no llego|no fue|no asistio)\b/.test(t)) {
     const tr = (await q(sb.from('trabajadores').select('id,nombre,sueldo_diario').eq('empresa_id', est.empresa.id).is('archivado_en', null)).catch(() => []))
       .filter((x) => x.sueldo_diario != null)
       .find((x) => sinAcentos(x.nombre).split(/\s+/).filter((w) => w.length >= 3).some((w) => ts.includes(' ' + sonido(w))));
     if (tr) {
-      const valor = /\b(falto|faltaron|no vino)\b/.test(t) ? 0 : /\bmedio dia\b/.test(t) ? 0.5 : 1;
+      const valor = /\b(falto|faltaron|no vino|no llego|no fue|no asistio)\b/.test(t) ? 0 : /\b(medio dia|mediodia|media jornada)\b/.test(t) ? 0.5 : 1;
       const f = interpretarVoz(texto).fecha || hoy();
       const ok = await dialogoOperacion('Confirmar asistencia por voz', [['Proyecto', est.proyecto.nombre], ['Persona', tr.nombre], ['Día', f], ['Asistencia', valor === 1 ? 'Día completo' : valor === 0.5 ? 'Medio día' : 'Faltó']], { conCaja: false });
       if (!ok) return avisar('No se registró nada.');
@@ -195,7 +240,7 @@ async function ejecutarVoz(texto) {
     }
   }
   // Abono a una persona: "págale 150 a Isaac", "abónale 300 a Pedro".
-  if (/\b(pagale|abonale|abona|abono|adelanto|dale)\b/.test(t)) {
+  if (/\b(pagale|abonale|abona|abono|adelanto|dale|cuentale|anotale|entregale|le di|le pague|le entregue|le doy|le pago|le abono|le adelante)\b/.test(t)) {
     const mm = t.replace(/(\d)[,](\d{3})/g, '$1$2').match(/(\d+(?:\.\d+)?)\s*(mil)?/);
     const tr = mm && (await q(sb.from('trabajadores').select('id,nombre').eq('empresa_id', est.empresa.id).is('archivado_en', null)).catch(() => []))
       .find((x) => sinAcentos(x.nombre).split(/\s+/).filter((w) => w.length >= 3).some((w) => ts.includes(' ' + sonido(w))));
@@ -211,8 +256,8 @@ async function ejecutarVoz(texto) {
     }
   }
   // Avance: "avance de preliminares 20 por ciento".
-  const pc = t.match(/(\d{1,3}(?:\.\d+)?)\s*(?:%|por ciento|porciento)/);
-  if (pc && /\b(avance|avanzo|llevamos|lleva|va)\b/.test(t)) {
+  const pc = t.match(/(\d{1,3}(?:\.\d+)?)\s*(?:%|por ciento|porciento|porcentaje)/);
+  if (pc && /(avance|avanz|llev|\bva\b|esta al|esta en|quedo|termin|vamos|ya esta)/.test(t)) {
     const palabras = (c) => sinAcentos(c.nombre).split(/\s+/).filter((w) => w.length >= 4 && !GENERICAS.has(w));
     const mejor = est.conceptos.map((c) => [c, palabras(c).filter((w) => ts.includes(' ' + sonido(w))).length]).filter(([, k]) => k > 0).sort((a, b) => b[1] - a[1])[0];
     if (mejor && Number(pc[1]) >= 0 && Number(pc[1]) <= 100) {
