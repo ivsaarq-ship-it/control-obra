@@ -42,7 +42,7 @@ Bitácora viva del proyecto. Se actualiza con cada foto, nota o dato que subas.
 | | **Total** | **350** |
 
 ## Pendientes y decisiones
-- _pendiente_
+- Acabados: suministro e instalación de pasto alfombra alrededor del círculo (rodel) de trasplante.
 
 ## Requerimientos para la app control-obra
 - _pendiente_
