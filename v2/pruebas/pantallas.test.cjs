@@ -120,7 +120,7 @@ let n = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); n++; 
   }
 
   // Barra de abajo: solo texto (Inicio, Avance, micrófono, Ticket, Corte).
-  ok((await p.locator('nav#nav button').allInnerTexts()).map((t) => t.trim()).filter(Boolean).join('|') === 'Inicio|Dinero|+|Obra|Más', 'barra de abajo: Inicio, Dinero, +, Obra, Más');
+  ok((await p.locator('nav#nav button').allInnerTexts()).map((t) => t.trim()).filter((x) => x && x !== '✎').join('|') === 'Inicio|Dinero|+|Obra|Más', 'barra de abajo: Inicio, Dinero, +, Obra, Más');
   await p.click('nav .mas'); await p.waitForSelector('.hoja'); await cap(p, 'hoja_mas'); await p.click('.velo', { position: { x: 10, y: 10 } });
   // Módulos: 4 rectángulos que se despliegan.
   ok(await p.locator('.mod summary').count() === 4, 'módulos: Control, Planeación, Documentación, Comunicación');
@@ -572,6 +572,11 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
   p = await pagina({ user: { id: 'u1' } }, 'cuanto llevo gastado');
   await mic(p); await p.waitForSelector('text=Llevas gastado', { timeout: 8000 }).catch(() => {});
   ok(await p.isVisible('text=Llevas gastado'), 'voz: "cuánto llevo gastado" responde la cifra');
+  await p.close();
+  p = await pagina({ user: { id: 'u1' } });
+  await p.waitForSelector('#app >> text=Calendario de obra'); await p.click('.escribir-flota'); await p.fill('.hoja input', 'cuanto llevo gastado'); await p.keyboard.press('Enter');
+  await p.waitForSelector('text=Llevas gastado', { timeout: 8000 }).catch(() => {});
+  ok(await p.isVisible('text=Llevas gastado'), 'escribir: la misma orden se puede escribir en vez de dictar');
   await p.close();
   p = await pagina({ user: { id: 'u1' } }, 'isaac trabajo hoy');
   await p.evaluate(() => window.__db.trabajadores.push({ id: 't1', empresa_id: '*', nombre: 'Isaac Velasco', sueldo_diario: 400, archivado_en: null }));

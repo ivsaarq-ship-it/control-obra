@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v88'; // súbela junto con CACHE en sw.js
+const VERSION = 'v89'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -334,6 +334,19 @@ function abrirHoja() {
     op('#6b4fbb', '📷', 'Foto', () => ir('avance')));
   document.body.append(velo, hoja);
 }
+// Escribir una orden (igual que dictarla): "gasto de jal 150", "Isaac medio día hoy", "págale 150 a Isaac", "cuánto llevo gastado".
+function abrirEscribir() {
+  document.querySelectorAll('.hoja, .velo').forEach((x) => x.remove());
+  const cerrar = () => { hoja.remove(); velo.remove(); };
+  const velo = h('div', { class: 'velo', onclick: cerrar });
+  const caja = h('input', { placeholder: 'Escribe lo que quieras registrar o preguntar', 'aria-label': 'Escribe una orden', enterkeyhint: 'send', autocomplete: 'off' });
+  const enviar = () => { const t = caja.value.trim(); if (!t) return; cerrar(); ejecutarVoz(t).catch((e) => avisar(mensaje(e))); };
+  caja.addEventListener('keydown', (e) => { if (e.key === 'Enter') enviar(); });
+  const hoja = h('div', { class: 'hoja', role: 'dialog', 'aria-label': 'Escribir una orden' },
+    h('div', { class: 'mu', style: 'margin-bottom:8px' }, 'Ej.: “gasto de jal 150”, “Isaac medio día hoy”, “págale 150 a Isaac”, “cuánto llevo gastado”'),
+    h('div', { class: 'row' }, caja, h('button', { class: 'btn chico', onclick: enviar }, 'Enviar')));
+  document.body.append(velo, hoja); caja.focus();
+}
 function menu() {
   botonMenuGeneral();
   // Barra de abajo: solo texto, igual en todas las pantallas.
@@ -342,6 +355,7 @@ function menu() {
   $nav.replaceChildren(boton(['inicio', 'Inicio']), boton(['pagos', 'Dinero']),
     h('button', { class: 'mas', title: 'Registrar', 'aria-label': 'Registrar algo nuevo', onclick: abrirHoja }, '+'),
     boton(['avance', 'Obra']), h('button', { class: 'masmenu', onclick: abrirMenuGeneral }, 'Más'),
+    h('button', { class: 'escribir-flota', title: 'Escribir una orden', 'aria-label': 'Escribir una orden', onclick: abrirEscribir }, '✎'),
     h('button', { class: 'mic-flota', title: 'Háblale a la app', 'aria-label': 'Háblale a la app', onclick: escucharComando }, ic('mic')));
   const lado = [['inicio', 'Tablero', 'casa'], ['compra', 'Compras', 'ticket'], ['materiales', 'Materiales', 'mat'], ['pagos', 'Pagos a personas', 'pasar'], ['cajas', 'Cajas', 'caja'],
     ['calendario', 'Calendario de obra', 'cal'], ['avance', 'Avance de obra', 'cal'], ['corte', 'Corte del día', 'tabla'], ['tareas', 'Tareas e incidencias', 'alerta'], ['planos', 'Planos y documentos', 'tabla'], ['tramites', 'Permisos y licencias', 'ok'], ['reporte', 'Reporte en PDF', 'tabla'], ['proyectos', 'Proyectos', 'casa']];
