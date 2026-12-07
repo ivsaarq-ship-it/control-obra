@@ -1,11 +1,12 @@
 // Control de Obra v2 · pantallas. Los totales salen de la base (vistas), nunca se calculan dos veces aquí.
 import { leerDictado } from './voz.js';
+import { descargarExcel } from './excel.js';
 
 const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.co', 'sb_publishable_5TKGusExaCXy3lBD4C-scg_rTn0rZhA', {
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v90'; // súbela junto con CACHE en sw.js
+const VERSION = 'v91'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -1399,6 +1400,23 @@ async function pantallaAvance() {
 
 // ───────── Generadores y presupuesto (con precios unitarios) ─────────
 const TIPOS_APU = { material: 'Material', mano_obra: 'Mano de obra', equipo: 'Equipo' };
+// Presupuesto en Excel (formato IVSa): capítulos = campo "capitulo" de cada concepto, o su etapa si no tiene.
+async function exportarPresupuesto(pres, partidas) {
+  const caps = await q(sb.from('partidas').select('id,capitulo').eq('presupuesto_id', pres.id));
+  const capDe = Object.fromEntries(caps.map((c) => [c.id, c.capitulo]));
+  const grupos = new Map();
+  for (const p of partidas) {
+    const nom = capDe[p.partida_id] || ETAPAS[p.etapa || 'sin_etapa'];
+    if (!grupos.has(nom)) grupos.set(nom, []);
+    grupos.get(nom).push(p);
+  }
+  const f = new Date(), dias = ['Domingo', 'Lunes', 'Martes', 'Miercoles', 'Jueves', 'Viernes', 'Sabado'], meses = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  const datos = { titulo: est.proyecto.nombre, proyecto: pres.nombre && pres.nombre !== 'Presupuesto' ? pres.nombre : est.proyecto.nombre, iva: 0.16,
+    fecha: `${dias[f.getDay()]} ${String(f.getDate()).padStart(2, '0')} ${meses[f.getMonth()]} ${f.getFullYear()}`,
+    capitulos: [...grupos].map(([nombre, ps]) => ({ nombre, partidas: ps })) };
+  await descargarExcel(datos, 'Presupuesto ' + datos.proyecto + '.xlsx', '../iconos/icono-512.png');
+}
+
 async function pantallaGeneradores(yaSincronizado = false) {
   const __v = est.vista; // si cambias de pantalla mientras carga, esta ya no se pinta
   const pid = est.proyecto.id;
@@ -1494,6 +1512,11 @@ async function pantallaGeneradores(yaSincronizado = false) {
       h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Presupuesto'), h('div', { class: 'v' }, fmt(total))),
       h('div', { class: 'kpi' }, h('div', { class: 't' }, 'Gastado'), h('div', { class: 'v' }, fmt(gastado))),
       h('div', { class: 'kpi ' + (total - gastado < 0 ? 'rojo' : '') }, h('div', { class: 't' }, 'Diferencia'), h('div', { class: 'v' }, dinero(total - gastado)))),
+    partidas.length ? h('button', { class: 'btn o2', onclick: async (ev) => {
+      ev.target.disabled = true; msg.textContent = '';
+      try { await exportarPresupuesto(pres, partidas); } catch (e) { msg.textContent = mensaje(e); }
+      ev.target.disabled = false;
+    } }, 'Descargar presupuesto en Excel') : null,
     filtro ? h('div', { class: 'al am' }, ic('alerta'), `Solo partidas del presupuesto ${filtro}${est.filtroProv ? ' · ' + est.filtroProv : ''}`, h('button', { class: 'btn o2 chico', style: 'margin-left:auto', onclick: () => { est.filtroClave = null; est.filtroProv = null; pantallaGeneradores(); } }, 'Ver todas')) : null,
     filtro && est.filtroProv ? h('button', { class: 'btn o2', onclick: async () => {
       const fs = (await q(sb.from('planos_obra').select('ruta,version,cancelado_en').eq('proyecto_id', pid).eq('nombre', 'Presupuesto ' + est.filtroProv).order('version', { ascending: false })).catch(() => [])).filter((x) => !x.cancelado_en);

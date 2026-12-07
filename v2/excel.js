@@ -22,10 +22,11 @@ export function construirLibro(ExcelJS, datos, logo) {
   banda(10, (datos.proyecto || '').toUpperCase(), { bold: false }, 'FFFFFFFF', 'FF4472C4');
   banda(11, 'Fecha: ' + datos.fecha, { size: 12 }, 'FF006100', 'FFC6EFCE');
   let fila = 13;
-  ['DESCRIPCION.', 'U', 'VOLUMEN', 'P. U.', 'TOTAL'].forEach((t, i) => { const c = ws.getCell(fila, i + 2); c.value = t; c.font = fuente({ color: { argb: 'FF1F4E79' } }); c.fill = rell('FFDDEBF7'); c.border = borde; c.alignment = { horizontal: i ? 'center' : 'left' }; });
-  ws.getCell(fila, 1).fill = rell('FFDDEBF7'); ws.getCell(fila, 1).border = borde; fila++;
+  const encabezado = () => { ['DESCRIPCION.', 'U', 'VOLUMEN', 'P. U.', 'TOTAL'].forEach((t, i) => { const c = ws.getCell(fila, i + 2); c.value = t; c.font = fuente({ color: { argb: 'FF1F4E79' } }); c.fill = rell('FFE2EFDA'); c.border = borde; c.alignment = { horizontal: i ? 'center' : 'left' }; });
+    ws.getCell(fila, 1).fill = rell('FFE2EFDA'); ws.getCell(fila, 1).border = borde; fila++; };
   const subt = [];
   datos.capitulos.forEach((cap, ci) => {
+    encabezado();
     const a = ws.getCell(fila, 1); a.value = ci + 1; a.font = fuente({ color: { argb: 'FF1F4E79' } }); a.fill = rell('FFB4C6E7'); a.alignment = { horizontal: 'center' };
     ws.mergeCells(fila, 2, fila, 6); const t = ws.getCell(fila, 2); t.value = cap.nombre.toUpperCase(); t.font = fuente({ italic: true, color: { argb: 'FF1F4E79' } }); t.fill = rell('FFB4C6E7');
     for (let k = 1; k <= 6; k++) ws.getCell(fila, k).border = borde;
