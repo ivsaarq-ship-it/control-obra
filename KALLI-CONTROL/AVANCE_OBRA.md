@@ -37,6 +37,8 @@ Bitácora viva del proyecto. Se actualiza con cada foto, nota o dato que subas.
 | Fecha | Persona | Concepto | Monto (MXN) |
 |---|---|---|---|
 | 2026-12-04 | Isaac Velasco | Abono | 150 |
+| 2026-12-07 | Isaac Velasco | Pago | 800 |
+| 2026-12-07 | Puppy | Pago | 250 |
 
 ## Gastos
 | Fecha | Concepto | Monto (MXN) |
