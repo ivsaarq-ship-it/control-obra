@@ -5,7 +5,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v89'; // súbela junto con CACHE en sw.js
+const VERSION = 'v90'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -131,7 +131,10 @@ function interpretarVoz(texto) {
   let fecha = null;
   if (/\bhoy\b/.test(t)) fecha = hoy();
   else if (/\bayer\b/.test(t)) { const d = new Date(); d.setDate(d.getDate() - 1); fecha = d.toLocaleDateString('en-CA'); }
-  else {
+  else if (/\b(lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/.test(t)) {
+    const dias = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'], objetivo = dias.indexOf(t.match(/\b(lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/)[1]);
+    const d = new Date(); d.setDate(d.getDate() - ((d.getDay() - objetivo + 7) % 7)); fecha = d.toLocaleDateString('en-CA'); // el más reciente (hoy si coincide)
+  } else {
     const m = t.match(/\b(?:dia|el)\s+(\d{1,2})\b/) || t.match(/\b(\d{1,2})\s+de\s+(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b/);
     if (m) {
       const dia = Number(m[1]), mesTxt = m[2] || (t.match(/\b(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b/) || [])[1];
@@ -225,6 +228,20 @@ async function ejecutarVoz(texto) {
       if (desc) { est.dictadoPendiente = `compre 1 pieza de ${desc} por ${monto}`; hablar(`Listo, gasto de ${desc} por ${monto} pesos. Revísalo y guárdalo.`); return ir('compra'); }
     }
   }
+  // Alta de persona: "agrega a Puppy 250 por día" (o "por semana").
+  if (/\b(agrega|agregame|anade|anademe|da de alta|dame de alta|alta|contrata|nuevo trabajador|nueva persona)\b/.test(t) && /\b(trabajador|persona|peon|ayudante|albanil|a)\b/.test(t)) {
+    const mn = texto.replace(/(\d)[,](\d{3})/g, '$1$2').match(/^\s*(?:agrega|agrégame|agregame|añade|añademe|da de alta|dame de alta|alta|contrata|nuevo trabajador|nueva persona)\s+(?:a\s+|al\s+|el\s+trabajador\s+|la\s+persona\s+)?([^\d]+?)\s+(?:con\s+(?:un\s+)?(?:sueldo|salario|pago)?\s*(?:de\s+)?)?\$?\s*(\d+(?:\.\d+)?)\s*(mil)?\s*(?:pesos)?\s*(?:por|x|al|a la|cada)?\s*(dia|día|semana)?/i);
+    if (mn) {
+      const nombre = mn[1].replace(/\s+(con|de|y)$/i, '').trim().replace(/(^|\s)\S/g, (c) => c.toUpperCase());
+      let sueldo = Number(mn[2]) * (mn[3] ? 1000 : 1); if (sinAcentos(mn[4] || '') === 'semana') sueldo = Math.round(sueldo / 6 * 100) / 100;
+      if (nombre && sueldo > 0) {
+        const ok = await dialogoOperacion('Confirmar alta por voz', [['Proyecto', est.proyecto.nombre], ['Persona', nombre], ['Sueldo por día', fmt(sueldo)]], { conCaja: false });
+        if (!ok) return avisar('No se registró nada.');
+        await q(sb.from('trabajadores').insert({ id: uuid(), empresa_id: est.empresa.id, nombre, sueldo_diario: sueldo }));
+        hablar(`Listo, ${nombre} agregado con ${sueldo} pesos por día.`); return ir('inicio');
+      }
+    }
+  }
   // Asistencia: "Isaac trabajó hoy", "Isaac medio día ayer", "Isaac faltó".
   if (/\b(trabajo|trabajaron|vino|vinieron|asistio|asistieron|llego|llegaron|estuvo|estuvieron|presente|medio dia|mediodia|media jornada|dia completo|dia entero|falto|faltaron|no vino|no llego|no fue|no asistio)\b/.test(t)) {
     const trs = (await q(sb.from('trabajadores').select('id,nombre,sueldo_diario').eq('empresa_id', est.empresa.id).is('archivado_en', null)).catch(() => []))
@@ -246,12 +263,13 @@ async function ejecutarVoz(texto) {
       .find((x) => sinAcentos(x.nombre).split(/\s+/).filter((w) => w.length >= 3).some((w) => ts.includes(' ' + sonido(w))));
     if (tr) {
       const monto = Number(mm[1]) * (mm[2] ? 1000 : 1);
-      const caja = await dialogoOperacion('Confirmar abono por voz', [['Proyecto', est.proyecto.nombre], ['Persona', tr.nombre], ['Concepto', 'Abono'], ['Importe', fmt(monto)]]);
+      const fechaPago = interpretarVoz(texto).fecha || hoy();
+      const caja = await dialogoOperacion('Confirmar abono por voz', [['Proyecto', est.proyecto.nombre], ['Persona', tr.nombre], ['Concepto', 'Abono'], ['Fecha', fechaPago], ['Importe', fmt(monto)]]);
       if (!caja) return avisar('No se registró nada.');
       const ks = await q(sb.from('contratos_mano_obra').select('id').eq('proyecto_id', est.proyecto.id).eq('trabajador_id', tr.id).is('archivado_en', null)).catch(() => []);
       let kid = ks[0] && ks[0].id;
       if (!kid) { kid = uuid(); await q(sb.from('contratos_mano_obra').insert({ id: kid, empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, trabajador_id: tr.id, forma_pago: 'dia', monto_contratado: 0 })); }
-      await q(sb.from('pagos_mano_obra').insert({ id: uuid(), empresa_id: est.empresa.id, contrato_id: kid, caja_id: caja, tipo: 'abono', monto }));
+      await q(sb.from('pagos_mano_obra').insert({ id: uuid(), empresa_id: est.empresa.id, contrato_id: kid, caja_id: caja, tipo: 'abono', monto, fecha: fechaPago }));
       hablar(`Listo, abono de ${monto} pesos a ${tr.nombre}.`); est.tabPagos = 'personas'; return ir('pagos');
     }
   }

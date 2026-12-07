@@ -578,6 +578,15 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
   await p.waitForSelector('text=Llevas gastado', { timeout: 8000 }).catch(() => {});
   ok(await p.isVisible('text=Llevas gastado'), 'escribir: la misma orden se puede escribir en vez de dictar');
   await p.close();
+  p = await pagina({ user: { id: 'u1' } }, 'agrega a Puppy 250 por día');
+  await mic(p); await p.waitForSelector('[role=dialog]:has-text("Confirmar alta por voz")'); await p.click('[role=dialog] button:has-text("Confirmar")'); await p.waitForTimeout(500);
+  ok(await p.evaluate(() => window.__llamadas.some((x) => x[0] === 'insert' && x[1] === 'trabajadores' && x[2][0].nombre === 'Puppy' && x[2][0].sueldo_diario === 250)), 'voz/texto: "agrega a Puppy 250 por día" da de alta a la persona');
+  await p.close();
+  p = await pagina({ user: { id: 'u1' } }, 'págale 250 a puppy el sábado');
+  await p.evaluate(() => window.__db.trabajadores.push({ id: 't3', empresa_id: '*', nombre: 'Puppy', sueldo_diario: 250, archivado_en: null }));
+  await mic(p); await p.waitForSelector('[role=dialog]:has-text("Confirmar abono por voz")'); await p.click('[role=dialog] button:has-text("Confirmar")'); await p.waitForTimeout(600);
+  ok(await p.evaluate(() => { const x = window.__llamadas.find((y) => y[0] === 'insert' && y[1] === 'pagos_mano_obra'); return x && x[2][0].monto === 250 && new Date(x[2][0].fecha + 'T12:00:00').getDay() === 6; }), 'voz/texto: "págale 250 a Puppy el sábado" guarda la fecha del sábado');
+  await p.close();
   p = await pagina({ user: { id: 'u1' } }, 'isaac trabajo hoy');
   await p.evaluate(() => window.__db.trabajadores.push({ id: 't1', empresa_id: '*', nombre: 'Isaac Velasco', sueldo_diario: 400, archivado_en: null }));
   await mic(p); await p.waitForSelector('[role=dialog]:has-text("Confirmar asistencia por voz")'); await p.click('[role=dialog] button:has-text("Confirmar")'); await p.waitForTimeout(500);
