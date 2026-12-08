@@ -6,7 +6,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v91'; // súbela junto con CACHE en sw.js
+const VERSION = 'v92'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -1269,21 +1269,25 @@ function selectorArchivo(accept, texto) {
   return { nodo, inp, archivo: () => inp.files[0] || null };
 }
 // Foto: tomarla con la cámara o elegirla de la galería del celular.
-function selectorFoto(titulo) {
+function selectorFoto(titulo, varias = false) {
   const cam = h('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true, 'data-foto': 'camara' });
-  const gal = h('input', { type: 'file', accept: 'image/*', hidden: true, 'data-foto': 'galeria' });
+  const gal = h('input', { type: 'file', accept: 'image/*', hidden: true, 'data-foto': 'galeria', ...(varias ? { multiple: true } : {}) });
   const vista = h('div', { class: 'mu' }, 'Sin foto');
-  let archivo = null;
+  let archivos = [];
+  const pintar = () => {
+    if (!archivos.length) return vista.replaceChildren('Sin foto');
+    vista.replaceChildren(h('div', { style: 'display:flex;gap:6px;flex-wrap:wrap' }, archivos.slice(0, 12).map((a) => h('img', { src: URL.createObjectURL(a), alt: 'Foto elegida', class: 'previa', style: archivos.length > 1 ? 'width:64px;height:64px;object-fit:cover' : '' }))),
+      h('div', {}, archivos.length > 1 ? archivos.length + ' fotos ' : '', h('button', { type: 'button', class: 'btn o2 chico', onclick: () => { archivos = []; pintar(); } }, 'Quitar')));
+  };
   const tomar = (inp) => () => {
     if (!inp.files[0]) return;
-    archivo = inp.files[0];
-    vista.replaceChildren(h('img', { src: URL.createObjectURL(archivo), alt: 'Foto elegida', class: 'previa' }),
-      h('button', { type: 'button', class: 'btn o2 chico', onclick: () => { archivo = null; vista.replaceChildren('Sin foto'); } }, 'Quitar'));
+    archivos = varias && inp === gal ? [...archivos, ...inp.files] : [inp.files[0]];
+    inp.value = ''; pintar();
   };
   cam.onchange = tomar(cam); gal.onchange = tomar(gal);
-  return { archivo: () => archivo, nodo: h('div', { style: 'display:grid;gap:8px' }, h('div', { class: 'b' }, titulo),
+  return { archivo: () => archivos[0] || null, archivos: () => archivos, nodo: h('div', { style: 'display:grid;gap:8px' }, h('div', { class: 'b' }, titulo),
     h('div', { class: 'grid2' }, h('button', { type: 'button', class: 'btn o2', onclick: () => cam.click() }, 'Tomar foto'),
-      h('button', { type: 'button', class: 'btn o2', onclick: () => gal.click() }, 'De la galería')), vista, cam, gal) };
+      h('button', { type: 'button', class: 'btn o2', onclick: () => gal.click() }, varias ? 'De la galería (varias)' : 'De la galería')), vista, cam, gal) };
 }
 
 // ───────── Fotos: se reducen en el celular y se suben a Storage (bucket privado "fotos") ─────────
@@ -1359,13 +1363,13 @@ async function pantallaAvance() {
         }) }, 'Guardar fechas')));
   };
   const vivos = registros.filter((r) => !r.cancelado_en);
-  const foto = selectorFoto('Foto de avance'), fotoNota = h('input', { placeholder: 'Nota de la foto (opcional)' });
+  const foto = selectorFoto('Fotos de avance', true), fotoNota = h('input', { placeholder: 'Nota de la foto (opcional)' });
   const fotoCon = h('select', {}, h('option', { value: '' }, 'Concepto (opcional)'), conceptos.map((c) => h('option', { value: c.concepto_id }, c.nombre)));
   pintarSi(__v, et('Avance de obra'), est.proyecto.nombre,
     h('div', { class: 'c', style: 'display:grid;gap:10px' }, foto.nodo, fotoCon, fotoNota,
       h('button', { class: 'btn o2', onclick: hacer(async () => {
-        if (!foto.archivo()) throw new Error('Toma o elige una foto.');
-        await subirFoto(foto.archivo(), 'avance', fotoCon.value, fotoNota.value.trim());
+        if (!foto.archivos().length) throw new Error('Toma o elige una foto.');
+        for (const a of foto.archivos()) await subirFoto(a, 'avance', fotoCon.value, fotoNota.value.trim());
       }) }, 'Subir foto'),
       fotos.length ? h('div', { class: 'fotos' }, fotos.map((f) => h('figure', {}, f.url ? h('img', { src: f.url, alt: f.nota || 'Foto de avance', loading: 'lazy' }) : null,
         h('figcaption', {}, fechaCorta(f.fecha) + (f.nota ? ' · ' + f.nota : ''))))) : null),
