@@ -6,7 +6,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v92'; // súbela junto con CACHE en sw.js
+const VERSION = 'v93'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -241,6 +241,27 @@ async function ejecutarVoz(texto) {
         await q(sb.from('trabajadores').insert({ id: uuid(), empresa_id: est.empresa.id, nombre, sueldo_diario: sueldo }));
         hablar(`Listo, ${nombre} agregado con ${sueldo} pesos por día.`); return ir('inicio');
       }
+    }
+  }
+  // Horas extra: "extra de 100 a Puppy", "extra de 150 a Isaac y 100 a Puppy hoy".
+  if (/\b(extra|extras|tiempo extra|horas extra)\b/.test(t)) {
+    const todos = (await q(sb.from('trabajadores').select('id,nombre,sueldo_diario').eq('empresa_id', est.empresa.id).is('archivado_en', null)).catch(() => [])).filter((x) => x.sueldo_diario != null);
+    const num = (p) => { const m = p.replace(/(\d)[,](\d{3})/g, '$1$2').match(/(\d+(?:\.\d+)?)\s*(mil)?/); return m ? Number(m[1]) * (m[2] ? 1000 : 1) : null; };
+    const esDe = (x, p) => sinAcentos(x.nombre).split(/\s+/).filter((w) => w.length >= 3).some((w) => (' ' + p + ' ').includes(' ' + sonido(w)) || sinAcentos(p).includes(sinAcentos(w)));
+    const global = num(t);
+    const montos = new Map();
+    for (const seg of t.split(/\s+y\s+|,/)) { const m = num(seg); for (const x of todos) if (esDe(x, seg)) montos.set(x.id, m != null ? m : global); }
+    if (!montos.size) for (const x of todos) if (ts.includes(' ' + sonido(sinAcentos(x.nombre).split(/\s+/).find((w) => w.length >= 3) || ''))) montos.set(x.id, global);
+    const trs = todos.filter((x) => montos.get(x.id) > 0);
+    if (trs.length) {
+      const f = interpretarVoz(texto).fecha || hoy();
+      const ok = await dialogoOperacion('Confirmar horas extra', [['Proyecto', est.proyecto.nombre], ['Día', f], ...trs.map((x) => [x.nombre, fmt(montos.get(x.id))])], { conCaja: false });
+      if (!ok) return avisar('No se registró nada.');
+      for (const tr of trs) {
+        const [a] = await q(sb.from('asistencias').select('valor').eq('trabajador_id', tr.id).eq('fecha', f)).catch(() => []);
+        await q(sb.from('asistencias').upsert({ empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, trabajador_id: tr.id, fecha: f, valor: a ? n(a.valor) : 0, extra: montos.get(tr.id) }, { onConflict: 'trabajador_id,fecha' }));
+      }
+      hablar(`Listo, horas extra: ${trs.map((x) => x.nombre + ' ' + montos.get(x.id)).join(' y ')} pesos.`); return ir('inicio');
     }
   }
   // Asistencia: "Isaac trabajó hoy", "Isaac medio día ayer", "Isaac faltó".
@@ -586,7 +607,7 @@ async function datosPersonal() {
     .filter((t) => t.sueldo_diario != null);
   const ids = trab.map((t) => t.id);
   const [asis, contratos, prest] = ids.length ? await Promise.all([
-    q(sb.from('asistencias').select('trabajador_id,fecha,valor').eq('proyecto_id', pid).in('fecha', dias)),
+    q(sb.from('asistencias').select('trabajador_id,fecha,valor,extra').eq('proyecto_id', pid).in('fecha', dias)),
     q(sb.from('v_contratos_saldo').select('contrato_id,trabajador_id').eq('proyecto_id', pid)),
     q(sb.from('v_prestamos_saldo').select('trabajador_id,saldo').in('trabajador_id', ids)),
   ]) : [[], [], []];
@@ -596,9 +617,10 @@ async function datosPersonal() {
   const filas = trab.map((t) => {
     const mis = Object.fromEntries(asis.filter((a) => a.trabajador_id === t.id).map((a) => [a.fecha, n(a.valor)]));
     const misC = contratos.filter((c) => c.trabajador_id === t.id).map((c) => c.contrato_id);
-    const diasT = Object.values(mis).reduce((a, v) => a + v, 0), raya = diasT * n(t.sueldo_diario);
+    const extras = asis.filter((a) => a.trabajador_id === t.id).reduce((a, x) => a + n(x.extra), 0);
+    const diasT = Object.values(mis).reduce((a, v) => a + v, 0), raya = diasT * n(t.sueldo_diario) + extras;
     const pagado = pagos.filter((x) => misC.includes(x.contrato_id)).reduce((a, x) => a + n(x.monto), 0);
-    return { ...t, mis, contrato: misC[0] || null, dias: diasT, raya, pagado, falta: Math.max(0, raya - pagado),
+    return { ...t, mis, extras, extraDe: Object.fromEntries(asis.filter((a) => a.trabajador_id === t.id).map((a) => [a.fecha, n(a.extra)])), contrato: misC[0] || null, dias: diasT, raya, pagado, falta: Math.max(0, raya - pagado),
       prestamo: prest.filter((x) => x.trabajador_id === t.id).reduce((a, x) => a + n(x.saldo), 0) };
   });
   return { dias, filas, falta: filas.reduce((a, f) => a + f.falta, 0), hoyTrabajan: filas.filter((f) => n(f.mis[hoy()]) > 0).length };
@@ -615,6 +637,9 @@ function tarjetaPersonal(datos) {
     if (valor === null) await q(sb.from('asistencias').delete().eq('trabajador_id', t.id).eq('fecha', f));
     else await q(sb.from('asistencias').upsert({ empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, trabajador_id: t.id, fecha: f, valor }, { onConflict: 'trabajador_id,fecha' }));
   })({ target: {} });
+  const ponerExtra = (t, f, monto) => hacer(async () => {
+    await q(sb.from('asistencias').upsert({ empresa_id: est.empresa.id, proyecto_id: est.proyecto.id, trabajador_id: t.id, fecha: f, valor: n(t.mis[f]), extra: monto }, { onConflict: 'trabajador_id,fecha' }));
+  })({ target: {} });
   // Tocar un día abre las opciones: día completo, medio día, faltó o quitar.
   const marcar = (t, f) => () => {
     document.querySelectorAll('.hoja, .velo').forEach((x) => x.remove());
@@ -622,7 +647,8 @@ function tarjetaPersonal(datos) {
     const velo = h('div', { class: 'velo', onclick: cerrar });
     const op = (simbolo, color, texto, valor) => h('button', { class: 'op', onclick: () => { cerrar(); poner(t, f, valor); } }, h('span', { class: 'ic2', style: 'background:' + color }, simbolo), texto);
     const hoja = h('div', { class: 'hoja', role: 'dialog', 'aria-label': 'Asistencia' }, h('div', { class: 'mu' }, `${t.nombre} · ${f}`),
-      op('✓', '#2e9d57', 'Día completo', 1), op('½', '#e8891d', 'Medio día', 0.5), op('✗', '#c62828', 'Faltó', 0), op('·', '#6b7886', 'Quitar marca', null));
+      op('✓', '#2e9d57', 'Día completo', 1), op('½', '#e8891d', 'Medio día', 0.5), op('✗', '#c62828', 'Faltó', 0), op('·', '#6b7886', 'Quitar marca', null),
+      h('button', { class: 'op', onclick: () => { cerrar(); const r = window.prompt(`Horas extra de ${t.nombre} el ${f} (en pesos)`, t.extraDe && t.extraDe[f] ? String(t.extraDe[f]) : ''); if (r === null) return; const m = Number(String(r).replace(/[$,\s]/g, '')); if (!(m >= 0)) return avisar('Escribe un monto en pesos.'); ponerExtra(t, f, m); } }, h('span', { class: 'ic2', style: 'background:#7b5ea7' }, '+'), 'Horas extra ($)'));
     document.body.append(velo, hoja);
   };
   const contratoDe = async (t) => {
@@ -652,15 +678,15 @@ function tarjetaPersonal(datos) {
       h('div', { class: 'det' },
         filas.length ? h('div', { style: 'overflow-x:auto' }, h('table', { class: 'raya' },
           h('thead', {}, h('tr', {}, h('th', {}, 'Nombre'), dias.map((f, i) => h('th', { class: 'c' + (f === hoy() ? ' hoy' : '') }, DIAS_SEM[i][0] + ' ' + f.slice(8))),
-            ['Días', 'Raya', 'Préstamo', 'Pagado', 'Falta'].map((x) => h('th', { class: 'n' }, x)), h('th', {}))),
+            ['Días', 'Extras', 'Raya', 'Préstamo', 'Pagado', 'Falta'].map((x) => h('th', { class: 'n' }, x)), h('th', {}))),
           h('tbody', {}, filas.map((t) => h('tr', {},
             h('td', {}, h('b', {}, t.nombre), h('div', { class: 'mu' }, `${t.oficio || ''} · ${fmt(t.sueldo_diario)}/día`),
               h('button', { class: 'btn-discreto', style: 'color:var(--rojo,#b3261e)', onclick: hacer(() => quitarPersona(t.id, t.nombre, t.falta)) }, 'Quitar')),
             dias.map((f) => { const v = t.mis[f]; return h('td', { class: 'c' }, h('button', { class: 'marca m' + (v === undefined ? '' : String(v).replace('.', '')), 'aria-label': `${t.nombre} ${f}`, onclick: marcar(t, f) }, v === undefined ? '·' : MARCA[v])); }),
-            h('td', { class: 'n' }, cant(t.dias)), h('td', { class: 'n' }, fmt(t.raya)), h('td', { class: 'n' }, t.prestamo ? dinero(t.prestamo) : '—'),
+            h('td', { class: 'n' }, cant(t.dias)), h('td', { class: 'n' }, t.extras ? fmt(t.extras) : '—'), h('td', { class: 'n' }, fmt(t.raya)), h('td', { class: 'n' }, t.prestamo ? dinero(t.prestamo) : '—'),
             h('td', { class: 'n verde' }, fmt(t.pagado)), h('td', { class: 'n' + (t.falta > 0 ? ' rojo' : '') }, fmt(t.falta)),
             h('td', {}, t.falta > 0 ? h('button', { class: 'btn chico', onclick: pagar(t) }, 'Pagar') : null)))),
-          h('tfoot', {}, h('tr', { class: 'tot' }, h('td', { colspan: dias.length + 2 }, 'Total semana'), h('td', { class: 'n' }, fmt(filas.reduce((a, f) => a + f.raya, 0))),
+          h('tfoot', {}, h('tr', { class: 'tot' }, h('td', { colspan: dias.length + 2 }, 'Total semana'), h('td', { class: 'n' }, fmt(filas.reduce((a, f) => a + f.extras, 0))), h('td', { class: 'n' }, fmt(filas.reduce((a, f) => a + f.raya, 0))),
             h('td', {}), h('td', { class: 'n' }, fmt(filas.reduce((a, f) => a + f.pagado, 0))), h('td', { class: 'n' }, fmt(datos.falta)), h('td', {}))))) 
           : h('p', { class: 'mu' }, 'Agrega a tu personal con su sueldo por día.'),
         h('p', { class: 'mu', style: 'margin:0' }, 'Toca un día y elige: completo, medio día o faltó.'),
