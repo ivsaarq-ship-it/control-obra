@@ -6,7 +6,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v93'; // súbela junto con CACHE en sw.js
+const VERSION = 'v94'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -966,18 +966,20 @@ async function pantallaInicio() {
   const t0 = performance.now(), subir = (t) => { const k = Math.min(1, (t - t0) / 900); numAv.textContent = Math.round(avance * k) + '%'; if (k < 1) requestAnimationFrame(subir); };
   requestAnimationFrame(subir);
 
-  // Lo que requiere atención (todo sale de datos reales).
+  // Lo que requiere atención (todo sale de datos reales). Al tocar cada aviso lleva a la sección donde está.
+  let tarjetaCambios = null, comprasCel = null;
+  const verAqui = (...els) => { const el = els.find((x) => x && x.offsetParent !== null) || els.find(Boolean); if (!el) return; el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.add('resalta'); setTimeout(() => el.classList.remove('resalta'), 1800); };
   const alertas = [];
   cajas.filter((c) => n(c.saldo) < 0).forEach((c) => alertas.push(['', c.nombre, dinero(c.saldo), 'cajas']));
   const pend = cambios.filter((c) => c.estado === 'pendiente');
-  if (pend.length) alertas.push(['am', `${pend.length} cambio(s) por aprobar`, dinero(f.cambios_pendientes), 'inicio']);
+  if (pend.length) alertas.push(['am', `${pend.length} cambio(s) por aprobar`, dinero(f.cambios_pendientes), () => verAqui(tarjetaCambios)]);
   const porPagar = compras.filter((c) => n(c.por_pagar) > 0);
-  if (porPagar.length) alertas.push(['am', `${porPagar.length} compra(s) por pagar`, dinero(porPagar.reduce((s, c) => s + n(c.por_pagar), 0)), 'inicio']);
+  if (porPagar.length) alertas.push(['am', `${porPagar.length} compra(s) por pagar`, dinero(porPagar.reduce((s, c) => s + n(c.por_pagar), 0)), () => verAqui(tabla, comprasCel)]);
   const anticipos = compras.filter((c) => n(c.anticipo_sin_recibir) > 0);
-  if (anticipos.length) alertas.push(['am', `${anticipos.length} anticipo(s) sin recibir`, dinero(anticipos.reduce((s, c) => s + n(c.anticipo_sin_recibir), 0)), 'inicio']);
-  if (vigente > 0 && disponible < 0) alertas.push(['', 'Comprometido arriba del presupuesto', dinero(disponible), 'inicio']);
+  if (anticipos.length) alertas.push(['am', `${anticipos.length} anticipo(s) sin recibir`, dinero(anticipos.reduce((s, c) => s + n(c.anticipo_sin_recibir), 0)), () => verAqui(tabla, comprasCel)]);
+  if (vigente > 0 && disponible < 0) alertas.push(['', 'Comprometido arriba del presupuesto', dinero(disponible), () => verAqui(tablaConceptos)]);
   if (personal && [4, 5, 6].includes(new Date().getDay()) && personal.falta > 0)
-    alertas.push(['am', `Para el sábado necesitas ${fmt(personal.falta)} para las rayas`, dinero(personal.falta), 'inicio']);
+    alertas.push(['am', `Para el sábado necesitas ${fmt(personal.falta)} para las rayas`, dinero(personal.falta), 'pagos']);
   tramites.filter((t) => t.estado === 'aprobado' && t.fecha_vencimiento && t.fecha_vencimiento <= new Date(Date.now() + 30 * 864e5).toLocaleDateString('en-CA'))
     .forEach((t) => alertas.push([t.fecha_vencimiento < hoy() ? '' : 'am', `${t.tipo === 'otro' ? t.nombre : (TRAMITES[t.tipo] || [''])[0]} ${t.fecha_vencimiento < hoy() ? 'vencido' : 'por vencer'}`, fechaCorta(t.fecha_vencimiento), 'tramites']));
 
@@ -1024,16 +1026,16 @@ async function pantallaInicio() {
       h('div', { class: 'rap', onclick: () => ir('generadores') }, ic('tabla'), et('Generadores')),
       h('div', { class: 'rap', onclick: () => ir('avance') }, ic('cal'), et('Avance de obra'))),
     h('div', { class: 'sec' }, 'Requiere tu atención'),
-    alertas.length ? alertas.map(([cl, t, d, v]) => h('div', { class: 'al ' + cl, onclick: () => ir(v) }, ic('alerta'), t, h('span', { class: 'd' }, d)))
+    alertas.length ? alertas.map(([cl, t, d, v]) => h('div', { class: 'al ' + cl, onclick: () => (typeof v === 'function' ? v() : ir(v)) }, ic('alerta'), t, h('span', { class: 'd' }, d)))
       : h('div', { class: 'al ok' }, ic('ok'), 'Todo en orden'),
     h('div', { class: 'dos' }, tarjetaProveedores(provs, contratosProv), tablaConceptos,
-      cambios.length ? h('div', { class: 'c' }, h('h3', {}, 'Cambios a presupuesto'),
+      cambios.length ? (tarjetaCambios = h('div', { class: 'c' }, h('h3', {}, 'Cambios a presupuesto'),
         cambios.map((c) => h('div', { class: 'mov' }, h('span', {}, c.descripcion), h('span', {}, dinero(c.importe), ' ',
           h('span', { class: 'tag ' + ({ aprobado: 't1', pendiente: 't2', rechazado: 't3' })[c.estado] }, c.estado)))),
-        h('p', { class: 'mu' }, 'Los pendientes no suman al presupuesto.')) : null),
+        h('p', { class: 'mu' }, 'Los pendientes no suman al presupuesto.'))) : null),
     tabla,
-    compras.length ? h('div', { class: 'c solo-cel' }, h('h3', {}, 'Últimas compras'),
-      compras.slice(0, 5).map((c) => h('div', { class: 'mov' }, h('span', {}, linea1(c.compra_id).descripcion || '—', h('div', { class: 'mu' }, prov[c.proveedor_id] || '')), dinero(c.comprometido)))) : null,
+    compras.length ? (comprasCel = h('div', { class: 'c solo-cel' }, h('h3', {}, 'Últimas compras'),
+      compras.slice(0, 5).map((c) => h('div', { class: 'mov' }, h('span', {}, linea1(c.compra_id).descripcion || '—', h('div', { class: 'mu' }, prov[c.proveedor_id] || '')), dinero(c.comprometido))))) : null,
     personal ? tarjetaPersonal(personal) : null,
     h('div', { class: 'sec' }, 'Módulos'),
     h('div', { class: 'modulos' }, MODULOS.map(([t, items]) => h('details', { class: 'mod', open: guardado.get('modAbierto') === t, ontoggle: (ev) => { if (ev.target.open) guardado.set('modAbierto', t); else if (guardado.get('modAbierto') === t) guardado.quitar('modAbierto'); } }, h('summary', {}, et(t)),
