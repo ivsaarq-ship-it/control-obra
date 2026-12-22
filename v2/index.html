@@ -275,6 +275,14 @@ tr.tot td { background:var(--amarillo); color:#111; font-weight:800; }
   <main id="app"><div class="c"><p class="mu">Cargando…</p></div></main>
 </div>
 <nav id="nav" hidden></nav>
+<script>
+// Si a los 15 s sigue en "Cargando…", ofrece reintentar en vez de quedarse trabada.
+setTimeout(function () {
+  var m = document.getElementById('app'); if (!m || !/^\s*Cargando…\s*$/.test(m.textContent)) return;
+  m.innerHTML = '<div class="c" style="display:grid;gap:12px"><p>La conexión está muy lenta. Tus datos están a salvo.</p><button class="btn">Reintentar</button></div>';
+  m.querySelector('button').onclick = function () { location.reload(); };
+}, 15000);
+</script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js"></script>
 <script type="module" src="app.js"></script>
 </body>
