@@ -6,7 +6,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v93'; // súbela junto con CACHE en sw.js
+const VERSION = 'v96'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -1216,7 +1216,7 @@ async function pantallaProveedores() {
   const __v = est.vista; // si cambias de pantalla mientras carga, esta ya no se pinta
   const pid = est.proyecto.id;
   const [compras, provs] = await Promise.all([
-    q(sb.from('v_compras_resumen').select('*').eq('proyecto_id', pid).order('fecha', { ascending: false })),
+    q(sb.from('v_compras_resumen').select('*').eq('proyecto_id', pid).neq('estado', 'cancelada').order('fecha', { ascending: false })),
     q(sb.from('proveedores').select('id,nombre').eq('empresa_id', est.empresa.id)),
   ]);
   const msg = h('p', { class: 'error' });
