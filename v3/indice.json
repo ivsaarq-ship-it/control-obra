@@ -5,7 +5,28 @@
   "modulo": "core",
   "archivo": "core/base.js",
   "depende": [],
-  "contiene": "sb, q, uuid, mensaje, memoria"
+  "contiene": "sb, q, todo, porPartes, cambiar, uuid, mensaje, memoria"
+ },
+ {
+  "id": "empresa",
+  "tipo": "proceso_base",
+  "modulo": "core",
+  "archivo": "core/empresa.js",
+  "depende": [
+   "base"
+  ],
+  "contiene": "leerEmpresa, listaObras, obraAbierta"
+ },
+ {
+  "id": "fotos",
+  "tipo": "proceso_base",
+  "modulo": "core",
+  "archivo": "core/fotos.js",
+  "depende": [
+   "base",
+   "formato"
+  ],
+  "contiene": "firmar, subirFoto"
  },
  {
   "id": "formato",
@@ -13,7 +34,7 @@
   "modulo": "core",
   "archivo": "core/formato.js",
   "depende": [],
-  "contiene": "n, pesos, porciento"
+  "contiene": "n, pesos, porciento, cantidad, centavos, sumar, varios, sinAcentos, hoy, fecha, fechaDia"
  },
  {
   "id": "parametros",
@@ -28,8 +49,21 @@
   "tipo": "componente_comun",
   "modulo": "ui",
   "archivo": "ui/piezas.js",
-  "depende": [],
-  "contiene": "h, icono, pastilla, barra, avisar, hoja"
+  "depende": [
+   "fotos"
+  ],
+  "contiene": "h, icono, pastilla, linea, barra, dato, avisar, hoja, hayHoja, foto, verFoto, botonFoto"
+ },
+ {
+  "id": "carga",
+  "tipo": "componente_comun",
+  "modulo": "ui",
+  "archivo": "ui/carga.js",
+  "depende": [
+   "piezas",
+   "base"
+  ],
+  "contiene": "cargar, errorConReintento"
  },
  {
   "id": "estilos",
@@ -55,9 +89,10 @@
   "modulo": "obras",
   "archivo": "modules/obras/esquema/obras.js",
   "depende": [
-   "base"
+   "base",
+   "fotos"
   ],
-  "contiene": "leerEmpresa, leerObras, crearObra, copia"
+  "contiene": "leerObras, crearObra"
  },
  {
   "id": "obras.pantalla",
@@ -66,11 +101,134 @@
   "archivo": "modules/obras/pantalla/obras.js",
   "depende": [
    "piezas",
+   "carga",
    "formato",
    "base",
+   "empresa",
    "obras.salud",
    "obras.datos"
   ],
   "contiene": "pantallaObras, tarjeta"
+ },
+ {
+  "id": "gastos.datos",
+  "tipo": "dato",
+  "modulo": "gastos",
+  "archivo": "modules/gastos/esquema/gastos.js",
+  "depende": [
+   "base",
+   "formato"
+  ],
+  "contiene": "leerGastos, recientes"
+ },
+ {
+  "id": "gastos.pantalla",
+  "tipo": "pantalla",
+  "modulo": "gastos",
+  "archivo": "modules/gastos/pantalla/gastos.js",
+  "depende": [
+   "piezas",
+   "carga",
+   "formato",
+   "base",
+   "fotos",
+   "empresa",
+   "tablero.datos",
+   "tablero.partidas",
+   "gastos.datos"
+  ],
+  "contiene": "renglon, detalleGasto, vistaGastos, pantallaGastos"
+ },
+ {
+  "id": "extras.datos",
+  "tipo": "dato",
+  "modulo": "extras",
+  "archivo": "modules/extras/esquema/extras.js",
+  "depende": [
+   "base",
+   "formato"
+  ],
+  "contiene": "leerExtras, crearExtra, decidirExtra, cobrarExtra"
+ },
+ {
+  "id": "extras.pantalla",
+  "tipo": "pantalla",
+  "modulo": "extras",
+  "archivo": "modules/extras/pantalla/extras.js",
+  "depende": [
+   "piezas",
+   "carga",
+   "formato",
+   "base",
+   "empresa",
+   "extras.datos"
+  ],
+  "contiene": "vistaExtras, pantallaExtras"
+ },
+ {
+  "id": "tablero.datos",
+  "tipo": "dato",
+  "modulo": "tablero",
+  "archivo": "modules/tablero/esquema/tablero.js",
+  "depende": [
+   "base",
+   "formato",
+   "gastos.datos",
+   "extras.datos"
+  ],
+  "contiene": "leerTableros, guardarAvance"
+ },
+ {
+  "id": "tablero.partidas",
+  "tipo": "regla_calculo",
+  "modulo": "tablero",
+  "archivo": "modules/tablero/reglas/partidas.js",
+  "depende": [
+   "obras.salud",
+   "formato"
+  ],
+  "contiene": "agrupar, deLaObra, porTipo, porRevisar"
+ },
+ {
+  "id": "tablero.panel",
+  "tipo": "pantalla",
+  "modulo": "tablero",
+  "archivo": "modules/tablero/pantalla/partidas.js",
+  "depende": [
+   "piezas",
+   "formato",
+   "base",
+   "fotos",
+   "gastos.pantalla",
+   "tablero.datos"
+  ],
+  "contiene": "vistaPartidas, panelPartida"
+ },
+ {
+  "id": "tablero.pantalla",
+  "tipo": "pantalla",
+  "modulo": "tablero",
+  "archivo": "modules/tablero/pantalla/tablero.js",
+  "depende": [
+   "piezas",
+   "carga",
+   "formato",
+   "empresa",
+   "tablero.datos",
+   "tablero.partidas",
+   "tablero.panel",
+   "gastos.datos",
+   "gastos.pantalla",
+   "extras.pantalla"
+  ],
+  "contiene": "pantallaTablero"
+ },
+ {
+  "id": "version",
+  "tipo": "herramienta",
+  "modulo": "herramientas",
+  "archivo": "herramientas/version.mjs",
+  "depende": [],
+  "contiene": "sube la versión y anota huellas en sw.js"
  }
 ]

@@ -14,6 +14,7 @@ El repositorio es público: nunca subir datos reales (pagos, nombres, fotos).
 - `v2/`: la app actual. `app.js` (pantallas y lógica), `voz.js` (captura por voz), `excel.js` (exportar presupuesto), `sw.js` (caché offline).
 - `v2/sql/NNN_*.sql`: migraciones de Supabase, numeradas y aplicadas en orden. Cada cambio de base va en un archivo nuevo; no editar los ya aplicados. Aplicarlas en Supabase real requiere autorización de Sergio.
 - `v2/pruebas/`: `correr.sh` corre todas las migraciones y las pruebas `pruebas_NNN.sql` en un Postgres local limpio; `pantallas.test.cjs` y `voz.test.mjs` prueban la interfaz y la voz con Node.
+- Al publicar un cambio de v3, correr `node v3/herramientas/version.mjs <número>`; dirección de prueba: https://control-obra-1dt.pages.dev/v3/ (con la diagonal final).
 - Al publicar un cambio de v2, subir juntas `VERSION` en `v2/app.js` y `CACHE` en `v2/sw.js` (p. ej. v93 → v94); si no, el celular sigue con la versión vieja.
 - `.github/workflows/mantener-supabase.yml`: consulta Supabase cada 3 días para que no se pause.
 - `docs/`: `resumen.md` (estado, metas y pendientes), `decisiones.md`, `manual.md` (uso de v2). Al terminar algo importante, actualizar `resumen.md`.

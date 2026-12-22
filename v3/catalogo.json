@@ -5,5 +5,6 @@
   "componente_comun": "ui",
   "proceso_base": "core",
   "parametro_negocio": "core/parametros.js",
-  "prueba": "modules/<modulo>/pruebas, o tests si cruza módulos"
+  "prueba": "modules/<modulo>/pruebas, o tests si cruza módulos",
+  "herramienta": "herramientas (solo para publicar; no viaja al celular)"
 }

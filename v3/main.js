@@ -1,33 +1,35 @@
 // Arranque, navegación (máximo 4 secciones) y sesión.
 import { sb, mensaje, memoria } from './core/base.js';
-import { h, icono } from './ui/piezas.js';
+import { obraAbierta } from './core/empresa.js';
+import { h, icono, hayHoja } from './ui/piezas.js';
 import { pantallaObras } from './modules/obras/pantalla/obras.js';
-import { copia } from './modules/obras/esquema/obras.js';
+import { pantallaTablero } from './modules/tablero/pantalla/tablero.js';
+import { pantallaGastos } from './modules/gastos/pantalla/gastos.js';
+import { pantallaExtras } from './modules/extras/pantalla/extras.js';
 
-const VERSION = '1'; // súbela junto con CACHE en sw.js
+const VERSION = '2'; // la sube herramientas/version.mjs junto con la de sw.js
 const $ = (id) => document.getElementById(id);
 const SECCIONES = [['obras', 'Obras', 'casa'], ['tablero', 'Tablero', 'tablero'], ['gastos', 'Gastos y raya', 'gastos'], ['extras', 'Extras', 'extras']];
 let vista = null, turno = 0;
 
+// Cambia el contenido sin perder el campo donde se está escribiendo.
 function pintar(titulo, sub, ...contenido) {
+  const a = document.activeElement, foco = a && a.id && $('app').contains(a) ? { id: a.id, desde: a.selectionStart, hasta: a.selectionEnd } : null;
   $('titulo').textContent = titulo; $('sub').textContent = sub || '';
   $('app').replaceChildren(...contenido.flat(Infinity).filter((x) => x != null && x !== false));
+  const otra = foco && $(foco.id);
+  if (otra) { otra.focus({ preventScroll: true }); if (foco.desde != null && otra.setSelectionRange) otra.setSelectionRange(foco.desde, foco.hasta); }
 }
-
-// Secciones que todavía no se construyen: siguen en la app actual, con la misma obra abierta.
-const EN_LA_ACTUAL = { tablero: ['inicio', 'Tablero'], gastos: ['pagos', 'Gastos y raya'], extras: ['inicio', 'Extras'], registrar: ['compra', 'Registrar gasto'] };
-function abrirActual(cual) {
-  memoria.guardar('co2:volverA', { vista: EN_LA_ACTUAL[cual][0], t: Date.now() });
-  location.href = '../v2/';
-}
-const pendiente = (cual) => () => pintar(EN_LA_ACTUAL[cual][1], (memoria.leer('co3:obra') || {}).nombre || '',
-  h('div', { class: 'tarjeta centro' }, h('p', {}, 'Esta sección todavía no se construye. Por ahora sigue en la app actual.'),
-    h('button', { class: 'btn', onclick: () => abrirActual(cual) }, 'Abrir en la app actual')));
 
 const PANTALLAS = {
-  obras: (vigente) => pantallaObras({ pintar, vigente, abrirObra: (o) => { memoria.guardar('co2:proyecto', o.id); memoria.guardar('co3:obra', { id: o.id, nombre: o.nombre }); ir('tablero'); } }),
-  tablero: pendiente('tablero'), gastos: pendiente('gastos'), extras: pendiente('extras'),
+  obras: (vigente) => pantallaObras({ pintar, vigente, abrirObra: (o) => { obraAbierta.guardar(o.id); ir('tablero'); } }),
+  tablero: (vigente) => pantallaTablero({ pintar, vigente, irObras: () => ir('obras') }),
+  gastos: (vigente) => pantallaGastos({ pintar, vigente }),
+  extras: (vigente) => pantallaExtras({ pintar, vigente }),
 };
+
+// Registrar gasto todavía no se construye: abre la captura de la app actual con la misma obra.
+function registrar() { memoria.guardar('co2:volverA', { vista: 'compra', t: Date.now() }); location.href = '../v2/'; }
 
 function menu() {
   const botones = () => SECCIONES.map(([v, t, ic]) => h('button', { class: v === vista ? 'on' : null, 'aria-current': v === vista ? 'page' : null, onclick: () => ir(v) }, icono(ic), h('span', {}, t)));
@@ -64,10 +66,18 @@ async function arrancar() {
   try {
     const { data } = await sb.auth.getSession();
     if (!data.session) return pantallaEntrar();
-    history.replaceState({ vista: 'obras' }, ''); ir('obras', true);
+    const v = (history.state && history.state.vista) || 'obras'; // al recargar se queda en la misma sección
+    history.replaceState({ vista: v }, ''); ir(v, true);
   } catch (e) { pintar('Control de Obra', '', h('div', { class: 'tarjeta' }, h('p', { class: 'error' }, mensaje(e)), h('button', { class: 'btn', onclick: arrancar }, 'Reintentar'))); }
 }
-$('mas').onclick = () => abrirActual('registrar');
-sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN' && !vista) arrancar(); if (ev === 'SIGNED_OUT') { copia.quitar(); pantallaEntrar(); } });
+$('mas').onclick = registrar;
+sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN' && !vista) arrancar(); if (ev === 'SIGNED_OUT') { memoria.limpiar('co3:'); pantallaEntrar(); } });
 arrancar();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then((r) => r.update()).catch(() => {});
+
+// Versión nueva: se recarga sola, pero nunca a media captura.
+if ('serviceWorker' in navigator) {
+  const habia = !!navigator.serviceWorker.controller;
+  const ocupado = () => hayHoja() || /^(input|select|textarea)$/i.test((document.activeElement || {}).tagName || '');
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!habia) return; const t = setInterval(() => { if (!ocupado()) { clearInterval(t); location.reload(); } }, 1000); });
+  navigator.serviceWorker.register('sw.js').then((r) => { r.update().catch(() => {}); document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update().catch(() => {}); }); }).catch(() => {});
+}

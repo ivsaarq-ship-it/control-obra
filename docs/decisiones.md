@@ -23,3 +23,5 @@
 2026-12-21 — Extras con estatus «Cobrado». Sergio: «permiso para agregar cobrado adelante». Queda: migración 026 aplicada en la base. Confirmada.
 
 2026-12-21 — Una sola sesión para esta app. Sergio: «archívalas… que nomás pueda trabajar yo desde control obra 2» y «primero rescata todo lo que necesites para que no vayamos a perder información». Queda: rescatadas y archivadas las sesiones de Control de Obra; las de otras apps siguen abiertas. Confirmada.
+
+2026-12-21 — Dirección de prueba para la interfaz nueva. Sergio: «Sí, publica la prueba y síguele con el Tablero». Queda: la interfaz nueva se publica en `/v3/`, con los mismos datos; la app actual (`/v2/`) no se toca hasta que él diga cambiarse. Confirmada.

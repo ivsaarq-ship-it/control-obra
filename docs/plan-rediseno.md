@@ -1,6 +1,6 @@
 # Plan de rediseño · Control de Obra (propuesta, sin código)
 
-Estado: aprobado por Sergio el 21 de diciembre de 2026. Hecho: paso 1 (Obras y navegación), sin publicar.
+Estado: aprobado por Sergio el 21 de diciembre de 2026. Hecho y en la dirección de prueba (`/v3/`): Obras, Tablero (Resumen, Partidas, Gastos y raya, Extras). Sigue: Registrar y corregir gastos; después, subir el Excel.
 
 ## Cómo se construye sin romper nada
 - La interfaz nueva va en una carpeta aparte (`v3/`). La v97 (`v2/`) sigue funcionando igual hasta que Sergio apruebe el cambio.
