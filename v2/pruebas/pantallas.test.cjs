@@ -256,9 +256,12 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
   await p.waitForTimeout(300);
   const ct = await p.evaluate(() => window.__llamadas.find((x) => x[1] === 'contratos_mano_obra' && x[0] === 'insert'));
   ok(ct && ct[2][0].monto_contratado === 8000 && ct[2][0].forma_pago === 'destajo', 'pagos: agregar persona crea trabajador y contrato de $8,000');
+  await p.evaluate(() => { window.__db.proveedores.push({ id: 'pvx', empresa_id: window.__db.empresas[0].id, nombre: 'Proveedor Cancelado' });
+    window.__db.v_compras_resumen.push({ compra_id: 'cx', proyecto_id: window.__db.proyectos[0].id, proveedor_id: 'pvx', fecha: '2026-11-29', estado: 'cancelada', comprometido: 0, pagado: 0, por_pagar: 0 }); });
   await p.click('.pestanas >> text=Proveedores');
   await p.waitForSelector('summary:has-text("Ferretería Centro")');
   await cap(p, 'proveedores');
+  ok(!(await p.textContent('#app')).includes('Proveedor Cancelado'), 'proveedores: no aparece quien solo tiene compras canceladas');
   ok((await p.textContent('summary:has-text("Ferretería Centro")')).includes('$1,800.00'), 'proveedores: Ferretería Centro debe $1,800 (1,500 + 300)');
   await p.click('summary:has-text("Ferretería Centro")');
   await p.locator('.per[open] button:has-text("Pagar")').first().click();
