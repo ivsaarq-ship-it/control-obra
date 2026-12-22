@@ -1,6 +1,6 @@
 // Mezcla lo que falta por subir con lo que ya se leyó, para que lo capturado se vea de inmediato, haya o no señal.
 // Aplicar dos veces la misma captura no cambia nada: si la base ya la trae, se respeta la de la base.
-import { recientes, nombreCompra } from '../../gastos/esquema/gastos.js';
+import { recientes, nombreCompra } from '../../gastos/reglas/tipos.js';
 import { centavos, sinAcentos } from '../../../core/formato.js';
 const n = (x) => Number(x || 0);
 
@@ -58,7 +58,7 @@ const cambiar = {
       if ('cobrado_en' in f) { x.cobradoEn = f.cobrado_en; x.estado = f.cobrado_en ? 'cobrado' : 'aprobado'; }
     }
   },
-  proyectos(t, id, f) { if (f.archivado_en) t.obras = t.obras.filter((d) => d.obra.id !== id); else Object.assign(obra(t, id).obra, f); },
+  proyectos(t, id, f) { Object.assign(obra(t, id).obra, f); },
   trabajadores(t, id, f) { const p = t.personas.find((x) => x.id === id); if (p) { if ('nombre' in f) p.nombre = f.nombre; if ('sueldo_diario' in f) p.sueldo = f.sueldo_diario; if ('archivado_en' in f) p.archivada = !!f.archivado_en; } },
   contratos_mano_obra(t, id, f) { const k = t.tratos.find((x) => x.id === id); if (k && 'monto_contratado' in f) k.monto = n(f.monto_contratado); },
 };
@@ -93,7 +93,7 @@ const funciones = {
       } else {
         const antes = g.monto; if (p.monto != null) g.monto = n(p.monto); sumarTrato(t, g, g.monto - antes);
         if (p.tipo) g.tipo = p.tipo;
-        if (op.ver && op.ver.persona) g.que = op.ver.persona.nombre;
+        if (op.ver && op.ver.persona) { g.que = op.ver.persona.nombre; g.personaId = op.ver.persona.id; }
         g.id = p.nuevo_id;
       }
     }

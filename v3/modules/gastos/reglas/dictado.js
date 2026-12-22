@@ -98,8 +98,8 @@ export function entender(original, c) {
       if (reconocer(resto, c.personas, (z) => z.nombre)) { duda(); continue; } // dos personas y un solo monto: no se sabe cuánto a quién
       if (paga || extra || !sobra.length) {
         const trato = c.tratos.find((k) => k.personaId === q.o.id && k.destajo && !k.cerrado);
-        items.push({ ...it, persona: { id: q.o.id, nombre: q.o.nombre }, texto: q.o.nombre, notas: sobra.length ? mayus(sobra.join(' ')) : null,
-          tipo: extra ? 'extra' : /finiquit|liquid/.test(t) ? 'finiquito' : /anticipo|adelant/.test(t) ? 'anticipo' : q.o.sueldo != null ? 'raya' : trato ? 'abono' : 'anticipo' });
+        items.push({ ...it, persona: { id: q.o.id, nombre: q.o.nombre }, texto: q.o.nombre, notas: extra ? 'Extra' : sobra.length ? mayus(sobra.join(' ')) : null,
+          tipo: extra ? 'raya' : /finiquit|liquid/.test(t) ? 'finiquito' : /anticipo|adelant/.test(t) ? 'anticipo' : q.o.sueldo != null ? 'raya' : trato ? 'abono' : 'anticipo' });
         continue;
       }
     }

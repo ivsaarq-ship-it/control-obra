@@ -8,6 +8,7 @@ import { leerExtras } from '../../extras/esquema/extras.js';
 import { leerPersonal } from '../../raya/esquema/raya.js';
 
 export async function leerTodo() {
+  const { data, error } = await sb.auth.getSession(); if (!data.session) throw error || new Error('Se cerró tu sesión. Vuelve a entrar.'); // sin sesión la base responde vacío: no se confunde con «no hay obras»
   const empresa = await leerEmpresa(), lista = empresa ? await listaObras(empresa.id) : [], ids = lista.map((o) => o.id);
   if (!empresa) return { empresa: null, obras: [], personas: [], asistencias: [], tratos: [], cajas: [], proveedores: [] };
   const proveedores = todo(() => sb.from('proveedores').select('id,nombre,archivado_en').eq('empresa_id', empresa.id).order('id'));

@@ -38,7 +38,10 @@ const DATOS = () => process.env.DATOS ? JSON.parse(fs.readFileSync(process.env.D
     ['l7', 'c5', 'Block', 1, 'pza', 20000, 'c'], ['l8', 'c6', 'Concreto', 1, 'pza', 12500, 'd'], ['l9', 'c7', 'Plantas', 1, 'pza', 700, 'e']),
   v_compras_resumen: filas('compra_id proyecto_id por_pagar', ['c1', 'p1', 1400], ['c2', 'p1', 0], ['c4', 'p1', 0]),
   contratos_mano_obra: filas('id proyecto_id trabajador_id forma_pago', ['k1', 'p1', 't1', 'dia'], ['k2', 'p1', 't2', 'destajo']),
-  trabajadores: filas('id empresa_id nombre', ['t1', E, 'José Muñoz'], ['t2', E, 'Herrero Luis']),
+  trabajadores: filas('id empresa_id nombre sueldo_diario archivado_en', ['t1', E, 'José Muñoz', 500], ['t2', E, 'Herrero Luis', null]),
+  v_contratos_saldo: filas('contrato_id proyecto_id trabajador_id trabajador forma_pago monto_contratado pagado finiquitado prestado', ['k1', 'p1', 't1', 'José Muñoz', 'dia', 0, 10400, false, 0], ['k2', 'p1', 't2', 'Herrero Luis', 'destajo', 5000, 320, false, 0]),
+  cajas: filas('id empresa_id nombre archivado_en creado_en', ['cj1', E, 'Caja grande', null, '1'], ['cj2', E, 'Mi bolsa', null, '2']),
+  asistencias: filas('id empresa_id trabajador_id proyecto_id fecha valor extra', ['as1', E, 't1', 'p1', HOY, 1, 0]),
   pagos_mano_obra: filas('id contrato_id fecha tipo monto notas concepto_id creado_en cancelado_en', ['m1', 'k1', '2026-12-05', 'raya', 10400, null, 'a', '1'], ['m2', 'k2', '2026-12-06', 'anticipo', 320, 'Herrería', 'b', '1'], ['m3', 'k1', '2026-12-06', 'raya', 5555, null, 'a', '1', '2026-12-07'], ['m4', 'k1', '2026-12-07', 'raya', 250, null, null, '1']),
   proveedores: filas('id empresa_id nombre', ['v1', E, 'Aceros del Norte']), contratos_proveedor: filas('id proyecto_id proveedor_id', ['kp', 'p1', 'v1']),
   pagos: filas('id proyecto_id fecha monto referencia notas contrato_proveedor_id compra_id cancelado_en creado_en', ['g1', 'p1', '2026-12-03', 1000, 'anticipo', null, 'kp'], ['g2', 'p1', '2026-12-03', 9999, null, null, null, 'c1'], ['g3', 'p1', '2026-12-03', 7777, null, null, 'kp', null, '2026-12-04']),
@@ -48,7 +51,7 @@ const DATOS = () => process.env.DATOS ? JSON.parse(fs.readFileSync(process.env.D
 let total = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); total++; console.log('OK ', m); };
 (async () => {
   await new Promise((r) => servidor.listen(0, '127.0.0.1', r));
-  const base = `http://127.0.0.1:${servidor.address().port}/v3/`, nav = await chromium.launch(), errores = [], solo = process.argv[2];
+  const base = `http://127.0.0.1:${servidor.address().port}/v3/`, nav = await chromium.launch(), errores = global.__errores = [], solo = process.argv[2];
   const contexto = ({ ancho = 390, alto = 844, tema = 'light', escala = 1, sw = 'block' } = {}) => nav.newContext({ viewport: { width: ancho, height: alto }, colorScheme: tema, deviceScaleFactor: escala, serviceWorkers: sw });
   const abrir = async (o = {}) => {
     const c = o.ctx || await contexto(o), p = await c.newPage(); p.setDefaultTimeout(8000); p.on('pageerror', (e) => errores.push(e.message));
@@ -97,12 +100,11 @@ let total = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); t
     await p.click('.obra-nueva'); await p.fill('.hoja input >> nth=0', 'Casa Juárez'); await p.fill('.hoja input >> nth=1', 'Centro'); await p.click('text=Crear obra'); await p.waitForSelector('.obra-t:has-text("Casa Juárez")');
     const nuevas = await llamadas(p, 'insert', 'proyectos'); ok(nuevas.length === 1 && nuevas[0][0].nombre === 'Casa Juárez' && nuevas[0][0].ubicacion === 'Centro' && nuevas[0][0].empresa_id === 'e1', 'nueva obra: se guarda una sola vez y aparece su tarjeta');
     await p.waitForSelector('.hoja', { state: 'detached' }); ok(true, 'nueva obra: la hoja se cierra al guardar');
-    await p.evaluate(() => { window.__falla = ['empresas']; }); await p.click('#nav >> text=Extras'); await p.click('#nav >> text=Obras');
+    await p.addInitScript(() => { window.__falla = ['empresas']; }); await p.reload();
     await p.waitForSelector('text=Ves lo guardado'); ok(await p.locator('.obra-t').count() === 5, 'sin conexión: muestra la copia del celular y dice de cuándo es'); await p.close();
-    p = await abrir(); await p.evaluate(() => { window.__falla = ['fotos_obra']; }); await p.click('#nav >> text=Extras'); await p.click('#nav >> text=Obras'); await p.waitForSelector('.cifra'); await p.waitForTimeout(100);
+    p = await abrir(); await p.addInitScript(() => { window.__falla = ['fotos_obra']; }); await p.reload(); await p.waitForSelector('.cifra'); await p.waitForTimeout(300);
     ok(await p.locator('.obra-t').count() === 4 && !(await p.isVisible('text=Sin conexión')), 'si fallan las fotos, las obras se ven igual');
-    await p.route('**/v2/', (r) => r.fulfill({ contentType: 'text/html', body: 'app actual' })); await p.click('#mas'); await p.waitForURL('**/v2/');
-    ok(await p.evaluate(() => JSON.parse(localStorage.getItem('co2:volverA')).vista) === 'compra', 'Registrar gasto abre la captura de la app actual'); await p.close();
+    await p.click('#mas'); await p.waitForSelector('.hoja:has-text("Registrar gasto")'); ok(await p.isVisible('#r-monto') && await p.evaluate(() => document.activeElement.id) === 'r-monto', 'Registrar gasto abre su hoja con el cursor en el monto'); await p.close();
     p = await abrir({ ancho: 1366, alto: 820 }); await p.waitForSelector('.cifra'); ok(await p.isVisible('#side') && !(await p.isVisible('#nav')) && await sinDesborde(p), 'computadora: menú a la izquierda, sin barra de abajo'); await cap(p, 'obras_computadora'); await p.close();
     p = await abrir({ ancho: 320, alto: 640 }); await p.waitForSelector('.cifra'); ok(await sinDesborde(p), 'celular chico (320 px): Obras sin desplazamiento de lado'); await p.close();
   }, async tablero() {
@@ -159,7 +161,11 @@ let total = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); t
     const ex = (await llamadas(p, 'insert', 'cambios'))[0][0]; ok(ex.tipo === 'reduccion' && ex.importe === -1500.5 && ex.estado === 'pendiente' && ex.proyecto_id === 'p1' && ex.empresa_id === 'e1', 'nuevo extra: un descuento se guarda restando y queda pendiente');
     await p.evaluate(() => { window.__sinPermiso = true; }); await p.click('.extra:has-text("Barda") >> text=Marcar cobrado'); await p.waitForSelector('.error:has-text("No se guardó")'); ok(true, 'si la base rechaza el cambio, lo dice'); await p.evaluate(() => { window.__sinPermiso = false; });
 
-    await p.evaluate(() => { window.__falla = ['empresas']; }); await p.click('.extra:has-text("Barda") >> text=Marcar cobrado'); await p.waitForSelector('.nota-flota:has-text("Se guardó. Falta señal")'); ok(await p.isVisible('.extra'), 'si se va la señal después de guardar, lo dice y no borra la pantalla'); await p.evaluate(() => { window.__falla = null; });
+    await p.evaluate(() => { window.__falla = ['cambios']; }); await p.click('.extra:has-text("Barda") >> text=Marcar cobrado'); await p.waitForSelector('.nota-flota:has-text("Guardado en tu celular")');
+    await p.waitForSelector('.extra:has-text("Barda") .pastilla:has-text("Cobrado")'); ok(true, 'sin señal: se guarda en el celular y se ve de inmediato');
+    await p.waitForSelector('#franja:has-text("1 captura por subir")'); ok(true, 'sin señal: la franja dice cuántas capturas faltan por subir');
+    await p.evaluate(() => { window.__falla = null; }); await p.click('#franja'); await p.click('.hoja >> text=Intentar ahora'); await p.waitForSelector('#franja', { state: 'hidden' });
+    await p.waitForSelector('.extra:has-text("Barda") .pastilla:has-text("Cobrado")'); ok((await llamadas(p, 'update', 'cambios')).filter((x) => x.cobrado_en).length === 3, 'con señal: se sube sola una sola vez y la franja desaparece'); await p.waitForSelector('.hoja', { state: 'detached' });
 
     // Avisos que llevan a su lugar
     await p.click('#p-resumen'); await p.click('.pendiente:has-text("Preliminares")'); await p.waitForSelector('.hoja.lateral'); ok((await p.locator('.hoja h2').innerText()) === 'Preliminares', 'tocar un aviso abre esa partida'); await p.goBack(); await p.waitForSelector('.hoja', { state: 'detached' });
@@ -176,7 +182,7 @@ let total = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); t
     await p.evaluate(() => { window.__vistos = []; new MutationObserver(() => { const x = [...document.querySelectorAll('.extra')].find((e) => e.textContent.includes('Barda')); if (x) window.__vistos.push(x.querySelector('.pastilla').textContent); }).observe(document.getElementById('app'), { childList: true, subtree: true }); });
     await p.click('.extra:has-text("Barda") >> text=Marcar cobrado'); await p.waitForSelector('.extra:has-text("Barda") .pastilla:has-text("Cobrado")'); ok((await p.evaluate(() => window.__vistos)).every((x) => x === 'Cobrado'), 'al guardar no parpadea con el dato viejo');
     await p.click('text=Nuevo extra'); ok(await p.locator('.hoja select option').count() === 4 && await sinDesborde(p), 'Extras: al agregar se elige la obra'); await p.goBack(); await p.close();
-    p = await abrir(); await p.evaluate(() => { window.__falla = ['compras']; }); await p.click('#nav >> text=Gastos y raya'); await p.waitForSelector('text=Reintentar'); ok(await p.isVisible('text=Sin conexión'), 'sin señal y sin copia: lo dice y deja reintentar');
+    p = await abrir(); await p.waitForSelector('.cifra'); await p.click('#nav >> text=Gastos y raya'); await p.evaluate(() => { localStorage.clear(); }); await p.addInitScript(() => { window.__falla = ['compras']; }); await p.reload(); await p.waitForSelector('text=Reintentar'); ok(await p.isVisible('text=Sin conexión'), 'sin señal y sin copia: lo dice y deja reintentar');
     await p.evaluate(() => { window.__falla = null; }); await p.click('text=Reintentar'); await p.waitForSelector('.movs'); ok(true, 'reintentar funciona'); await p.close();
     const vacio = Object.fromEntries(Object.keys(DATOS()).map((x) => [x, []])); vacio.empresas = DATOS().empresas; p = await abrir({ datos: vacio }); await p.waitForSelector('.obra-nueva'); await p.click('#nav >> text=Tablero'); await p.waitForSelector('text=Primero crea una obra.'); await p.click('text=Ir a Obras'); await p.waitForSelector('.obra-nueva'); ok(true, 'sin obras: el tablero manda a crear la primera'); await p.close();
     const muchos = DATOS(); for (let i = 0; i < 1300; i++) { muchos.compras.push({ ...muchos.compras[3], id: 'q' + i, notas: null }); muchos.compra_lineas.push({ ...muchos.compra_lineas[5], id: 'w' + i, compra_id: 'q' + i, importe: 1 }); }
@@ -187,6 +193,60 @@ let total = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); t
     p = await abrir({ ancho: 320, alto: 640 }); await entrar(p, 'Plaza Norte'); const angosto = [await sinDesborde(p)]; for (const x of ['partidas', 'gastos', 'extras']) { await p.click('#p-' + x); angosto.push(await sinDesborde(p)); } await cap(p, 'extras_320'); await p.click('#p-partidas'); await p.click('tr:has-text("Estructura") .ver'); await p.waitForSelector('.hoja'); angosto.push(await sinDesborde(p)); await cap(p, 'panel_320', false); ok(angosto.every(Boolean), 'celular chico (320 px): las 4 pestañas y el panel sin desplazamiento de lado'); await p.close();
     p = await abrir({ tema: 'dark' }); await entrar(p, 'Plaza Norte'); await cap(p, 'oscuro_resumen'); await p.click('#p-partidas'); await p.click('tr:has-text("Estructura") .ver'); await cap(p, 'oscuro_panel', false);
     await p.evaluate(() => window.__sesionCambia('SIGNED_OUT')); await p.waitForSelector('text=Mandar enlace'); ok(await p.evaluate(() => !Object.keys(localStorage).some((x) => x.startsWith('co3:'))), 'al salir de la sesión se borra la copia del celular'); await p.close();
+  }, async captura() {
+    const rpc = async (p, nombre) => (await llamadas(p, 'rpc', nombre)), ultima = async (p, nombre) => { const r = await rpc(p, nombre); return r[r.length - 1]; };
+    let p = await abrir(); await p.waitForSelector('.cifra'); await entrar(p, 'Plaza Norte');
+    // Registrar un gasto: 4 campos
+    await p.click('#mas'); await p.waitForSelector('#r-monto'); await cap(p, 'registrar', false);
+    await p.click('.hoja >> text=Guardar >> nth=0'); ok(await p.isVisible('text=Escribe el monto.'), 'registrar: pide el monto');
+    await p.fill('#r-monto', '250+100'); await p.fill('#r-que', 'Cemento gris');
+    ok(await p.evaluate(() => { const s = document.querySelector('.hoja .elegir select'); return s.selectedOptions[0].textContent; }) === 'Estructura', 'registrar: sugiere la partida por lo que se ha comprado antes');
+    ok(await sinDesborde(p) && !(await chicos(p)).length, 'registrar en celular: todo cabe y se toca bien');
+    await p.click('.hoja .botones >> text=Guardar'); await p.waitForSelector('.hoja', { state: 'detached' });
+    let r = (await ultima(p, 'registrar_gasto')).p;
+    ok(r.tipo === 'gasto' && r.monto === 350 && r.concepto === 'Cemento gris' && r.concepto_id === 'b' && r.proyecto_id === 'p1' && r.pagado === true && r.caja_id === 'cj2' && r.fecha === HOY, 'registrar: guarda monto sumado, concepto, partida, caja Mi bolsa y fecha de hoy');
+    await p.click('#p-gastos'); await p.waitForSelector('.mov:has-text("Cemento gris")'); ok(true, 'lo registrado se ve de inmediato en la lista');
+    // Raya con lo que se le debe
+    await p.click('#mas'); await p.click('.hoja .chip:has-text("Raya")'); await p.selectOption('.hoja select[aria-label="Persona"]', 't1');
+    ok(/Le debes \$500\.00/.test(await p.innerText('.hoja .pista')) && await p.inputValue('#r-monto') === '500', 'raya: dice cuánto se le debe esta semana y lo pone');
+    await p.click('.hoja .botones >> text=Guardar y otro'); await p.waitForFunction(() => document.querySelector('#r-monto').value === '');
+    r = (await ultima(p, 'registrar_gasto')).p; ok(r.tipo === 'raya' && r.trabajador_id === 't1' && r.monto === 500, 'raya: se guarda a la persona; «Guardar y otro» deja la hoja lista');
+    await p.click('.hoja .chip:has-text("Anticipo")'); await p.selectOption('.hoja select[aria-label="Persona"]', 't2'); ok(/Trato de \$5,000\.00: le has dado \$320\.00, faltan \$4,680\.00/.test(await p.innerText('.hoja .pista')), 'anticipo: muestra el trato');
+    await p.fill('#r-monto', '1000'); await p.click('.hoja .botones >> text=Guardar >> nth=0'); await p.waitForSelector('.hoja', { state: 'detached' });
+    r = (await ultima(p, 'registrar_gasto')).p; ok(r.tipo === 'abono' && r.trabajador_id === 't2' && r.monto === 1000, 'anticipo a un trato que ya tiene pagos se guarda como abono');
+    // Dictado
+    await p.click('#opciones'); await p.click('.hoja >> text=Dictar varias cosas'); await p.waitForSelector('#dictado');
+    await p.fill('#dictado', 'gasolina 100, medio día de José, estructura al 40%'); await p.click('.hoja >> text=Revisar'); await cap(p, 'dictado', false);
+    ok((await p.locator('.item').count()) === 3 && /Guardar estas 3 · \$100\.00/.test(await p.innerText('.hoja .btn:has-text("Guardar")')), 'dictado: «Esto entendí» con cada cosa y el total');
+    await p.click('.hoja .btn:has-text("Guardar estas")'); await p.waitForSelector('.hoja', { state: 'detached' });
+    ok((await ultima(p, 'registrar_gasto')).p.concepto === 'Gasolina' && (await llamadas(p, 'upsert', 'asistencias')).pop()[0].valor === 0.5 && (await llamadas(p, 'insert', 'avances_obra')).pop()[0].avance === 40, 'dictado: guarda el gasto, la asistencia y el avance');
+    // Raya de la semana
+    await p.click('#opciones'); await p.click('.hoja >> text=Raya de la semana'); await p.waitForSelector('.raya-f'); await cap(p, 'raya', false);
+    const lunes = await p.evaluate(() => { const d = new Date(); if (d.getDay() === 0) d.setDate(d.getDate() - 1); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.toLocaleDateString('en-CA'); });
+    const dia = p.locator('.raya-f:has-text("José") .dia-b').first(); await dia.click(); await p.waitForFunction(() => document.querySelector('.raya-f .dia-b').textContent.includes('✓'));
+    ok((await llamadas(p, 'upsert', 'asistencias')).pop()[0].fecha === lunes, 'raya: tocar un día lo marca al instante');
+    ok(await sinDesborde(p), 'raya en celular: todo cabe');
+    await p.goBack(); await p.waitForSelector('.hoja', { state: 'detached' });
+    // Corregir y cancelar
+    await p.click('#p-gastos'); await p.click('.mov:has-text("Cemento") >> nth=-1'); await p.click('.hoja >> text=Corregir'); await p.waitForSelector('.hoja h2:has-text("Corregir")');
+    await p.fill('.hoja label:has-text("Monto") input', '2100'); await p.click('.hoja >> text=Guardar cambios'); await p.waitForSelector('.hoja', { state: 'detached' });
+    r = (await ultima(p, 'corregir_gasto')).p; ok(r.id === 'c2' && r.monto === 2100 && Object.keys(r).length === 2, 'corregir: manda solo lo que cambió');
+    await p.click('.mov:has-text("Lámina")'); await p.click('.hoja >> text=Cancelar gasto'); await p.fill('.hoja input', 'Repetido'); await p.click('.hoja >> text=Sí, cancelarlo'); await p.waitForSelector('.hoja', { state: 'detached' });
+    r = await ultima(p, 'cancelar_gasto'); ok(r.p_id === 'c1' && r.p_motivo === 'Repetido', 'cancelar: pide confirmar y guarda el motivo');
+    // Presupuesto
+    await p.click('#p-partidas'); await p.click('text=Editar presupuesto'); await p.waitForSelector('.pres-cap'); await cap(p, 'presupuesto', false);
+    await p.fill('.pres-r input[aria-label="Cantidad"] >> nth=0', '200'); await p.click('.hoja >> text=Guardar presupuesto'); await p.click('.hoja >> text=Sí, guardar'); await p.waitForSelector('.hoja', { state: 'detached' });
+    r = (await ultima(p, 'guardar_presupuesto')).p; ok(r.proyecto_id === 'p1' && r.capitulos[0].partidas[0].cantidad === 200 && r.capitulos[0].partidas[0].origen === 'r1', 'presupuesto: se guarda completo como versión nueva, sin perder de dónde viene cada renglón');
+    // Mandar
+    await p.click('#opciones'); await p.click('.hoja >> text=Mandar desglose'); await p.waitForSelector('.vista-texto');
+    ok(/^\*Plaza Norte\*/.test(await p.innerText('.vista-texto')) && /Total gastado/.test(await p.innerText('.vista-texto')), 'mandar: arma el texto para WhatsApp'); await p.goBack(); await p.close();
+    // Sin señal: se queda en el celular, sobrevive a cerrar la app y se sube sola
+    p = await abrir({ ancho: 320 }); await p.waitForSelector('.cifra'); await entrar(p, 'Plaza Norte'); await p.evaluate(() => { window.__falla = ['rpc']; });
+    await p.click('#mas'); await p.fill('#r-monto', '75'); await p.fill('#r-que', 'Clavos'); ok(await sinDesborde(p), 'registrar a 320 px: todo cabe');
+    await p.click('.hoja .botones >> text=Guardar >> nth=0'); await p.waitForSelector('.nota-flota:has-text("Guardado en tu celular")'); await p.waitForSelector('#franja:has-text("1 captura por subir")');
+    await p.addInitScript(() => { window.__falla = ['rpc']; }); await p.reload(); await p.waitForSelector('#franja:has-text("1 captura por subir")'); await p.click('#p-gastos'); await p.waitForSelector('.mov:has-text("Clavos") >> text=Por subir'); ok(true, 'sin señal: lo capturado sigue ahí después de cerrar la app');
+    await p.evaluate(() => { window.__falla = null; }); await p.click('#franja'); await p.click('.hoja >> text=Intentar ahora'); await p.waitForSelector('#franja', { state: 'hidden' });
+    ok((await rpc(p, 'registrar_gasto')).filter((x) => x.p.concepto === 'Clavos').length === 1, 'con señal: se sube una sola vez'); await p.close();
   }, async guardado() {
     const sw = String(leer('sw.js')), anotados = Object.fromEntries([...sw.matchAll(/'([^']+)': '([0-9a-f]{16})'/g)].map((x) => [x[1], x[2]]));
     const usados = [], seguir = (f) => { if (usados.includes(f)) return; usados.push(f); for (const m of String(leer(f)).matchAll(/from '(\.[^']+)'/g)) seguir(path.posix.join(path.posix.dirname(f), m[1])); }; seguir('main.js');
@@ -203,4 +263,4 @@ let total = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); t
   for (const [nombre, parte] of Object.entries(partes)) if (!solo || solo === nombre) await parte();
   ok(errores.length === 0, 'sin errores en la página' + (errores.length ? ': ' + errores.join(' | ') : ''));
   console.log(total + ' pruebas de pantallas v3 OK'); await nav.close(); servidor.close();
-})().catch((e) => { console.error(e.message); process.exit(1); });
+})().catch((e) => { console.error(e.message, (global.__errores || []).join(' | ')); process.exit(1); });

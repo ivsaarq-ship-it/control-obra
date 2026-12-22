@@ -34,17 +34,18 @@ export function avisar(texto) {
 }
 
 // Hojas: suben desde abajo en el celular; en la computadora van al centro o de lado (lateral). «Atrás» cierra solo la de encima.
-const pila = [];
+const pila = [], cerrando = [];
 function quitarUltima() {
   const x = pila.pop(); x.velo.remove(); x.panel.remove(); x.tapados.forEach((t) => { t.inert = false; });
   if (!pila.length) document.body.classList.remove('sin-scroll');
   if (x.antes && x.antes.isConnected) x.antes.focus({ preventScroll: true });
   if (x.alCerrar) x.alCerrar();
 }
-addEventListener('popstate', () => { const nivel = (history.state && history.state.hoja) || 0; while (pila.length > nivel) quitarUltima(); });
+addEventListener('popstate', () => { const nivel = (history.state && history.state.hoja) || 0; while (pila.length > nivel) quitarUltima(); cerrando.splice(0).forEach((f) => f()); });
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && pila.length) history.back(); });
 export function hoja(titulo, contenido, { lateral = false, alCerrar } = {}) {
-  const cerrar = () => { if (pila.some((x) => x.panel === panel)) history.back(); };
+  let saliendo = false; // dos «cerrar» seguidos no deben regresar dos pantallas
+  const cerrar = () => new Promise((ok) => { if (!pila.some((x) => x.panel === panel)) return ok(); cerrando.push(ok); if (!saliendo) { saliendo = true; history.back(); } }); // para abrir otra hoja o cambiar de sección, primero hay que esperar a que cierre
   const cuerpo = h('div', { class: 'hoja-c' }, contenido), velo = h('div', { class: 'velo', onclick: cerrar });
   const panel = h('section', { class: 'hoja' + (lateral ? ' lateral' : ''), role: 'dialog', 'aria-modal': 'true', 'aria-label': titulo, tabindex: '-1' },
     h('div', { class: 'hoja-t' }, h('h2', {}, titulo), h('button', { class: 'redondo', type: 'button', 'aria-label': 'Cerrar', onclick: cerrar }, icono('cerrar'))), cuerpo);
@@ -53,11 +54,18 @@ export function hoja(titulo, contenido, { lateral = false, alCerrar } = {}) {
   const antes = document.activeElement;
   document.body.append(velo, panel); document.body.classList.add('sin-scroll'); tapados.forEach((t) => { t.inert = true; });
   pila.push({ velo, panel, tapados, antes, alCerrar }); history.pushState({ ...history.state, hoja: pila.length }, '');
-  const campo = lateral ? null : panel.querySelector('input:not([type=file]):not([type=checkbox])');
+  const campo = lateral ? null : panel.querySelector('[data-foco], input:not([type=file]):not([type=checkbox])');
   (campo || panel).focus({ preventScroll: true });
-  return { cerrar, cambiar: (nuevo) => { const y = panel.scrollTop; cuerpo.replaceChildren(...[nuevo].flat(Infinity).filter(Boolean)); panel.scrollTop = y; }, abierta: () => pila.some((x) => x.panel === panel) };
+  return { cerrar, cambiar: (nuevo) => { const y = panel.scrollTop; cuerpo.replaceChildren(...[nuevo].flat(Infinity).filter(Boolean)); panel.scrollTop = y; }, abierta: () => !saliendo && pila.some((x) => x.panel === panel) };
 }
 export const hayHoja = () => pila.length > 0;
+// Pregunta antes de algo delicado. Regresa true solo si se confirma. «campo» agrega un renglón para escribir y se regresa lo escrito.
+export function preguntar(titulo, texto, si, { campo } = {}) {
+  return new Promise((ok) => {
+    let r = false; const escrito = campo ? h('input', { placeholder: campo, autocomplete: 'off', 'aria-label': campo }) : null;
+    const v = hoja(titulo, [h('p', {}, texto), escrito, h('button', { class: 'btn', type: 'button', 'data-foco': true, onclick: () => { r = escrito ? { texto: escrito.value.trim() } : true; v.cerrar(); } }, si), h('button', { class: 'btn claro', type: 'button', onclick: () => v.cerrar() }, 'No, regresar')], { alCerrar: () => setTimeout(() => ok(r)) });
+  });
+}
 
 // Fotos: el recuadro aparece de inmediato y la imagen llega después.
 export function foto(ruta, texto, alTocar) {

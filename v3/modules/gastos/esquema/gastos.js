@@ -2,11 +2,9 @@
 // La suma es la misma que v_costo_concepto más los pagos sin compra.
 import { sb, todo, porPartes } from '../../../core/base.js';
 import { centavos, n } from '../../../core/formato.js';
-export const TIPOS = { gasto: 'Compra', raya: 'Raya', anticipo: 'Anticipo', abono: 'Abono', finiquito: 'Finiquito' };
-// Lo más reciente primero.
-export const recientes = (a, b) => String(b.fecha).localeCompare(String(a.fecha)) || String(b.creado).localeCompare(String(a.creado));
+import { TIPOS, recientes, nombreCompra } from '../reglas/tipos.js';
+export { TIPOS, recientes, nombreCompra };
 const porId = (filas) => Object.fromEntries(filas.map((x) => [x.id, x]));
-export const nombreCompra = (renglones) => renglones[0].texto + (renglones.length > 1 ? ` y ${renglones.length - 1} más` : '');
 
 // proveedores y trabajadores: promesas con {id, nombre}, para no leerlos dos veces.
 export async function leerGastos(obraIds, { proveedores, trabajadores }) {

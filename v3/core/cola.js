@@ -21,7 +21,9 @@ const avisar = (que) => oyentes.forEach((f) => f(que));
 export const alCambiarCola = (f) => { oyentes.add(f); return () => oyentes.delete(f); };
 export const pendientes = () => lista.filter((x) => x.usuario === usuario);
 // Lo recién subido se sigue mostrando hasta que se vuelve a leer la base: así nada desaparece ni parpadea.
-let subidas = [];
+let subidas = [], ultima = 0;
+const subida = (op) => { ultima = Date.now(); subidas.push({ ...op, subida: ultima }); };
+export const ultimaSubida = () => ultima;
 export const porMezclar = () => [...subidas.filter((x) => x.usuario === usuario), ...pendientes()];
 export const yaSeLeyo = (inicio) => { subidas = subidas.filter((x) => x.subida > inicio); };
 
@@ -60,7 +62,7 @@ async function pasada() {
   for (;;) {
     const op = pendientes().find((x) => !x.error && !(x.despuesDe && lista.some((y) => y.id === x.despuesDe)));
     if (!op) return subio;
-    try { await conLimite(mandar(op), ESPERA_ENVIO); subidas.push({ ...op, subida: Date.now() }); await quitar(op); subio++; resolver(op.n, { listo: true }); avisar('cola'); }
+    try { await conLimite(mandar(op), ESPERA_ENVIO); subida(op); await quitar(op); subio++; resolver(op.n, { listo: true }); avisar('cola'); }
     catch (e) {
       if (esPasajero(e)) return subio;
       op.error = mensaje(e); await tienda('readwrite', (s) => s.put(op)).catch(() => {}); resolver(op.n, { error: op }); avisar('cola');
@@ -80,7 +82,7 @@ export function vaciar() {
 export async function guardar(op, { segundoPlano = false } = {}) {
   const fila = { ...op, usuario, creado: Date.now(), error: null };
   try { fila.n = await tienda('readwrite', (s) => s.add(fila)); }
-  catch (e) { await conLimite(mandar(fila), ESPERA_ENVIO); subidas.push({ ...fila, subida: Date.now() }); avisar('subio'); return true; } // sin almacén: se manda directo y, si falla, la pantalla conserva lo escrito
+  catch (e) { await conLimite(mandar(fila), ESPERA_ENVIO); subida(fila); avisar('subio'); return true; } // sin almacén: se manda directo y, si falla, la pantalla conserva lo escrito
   lista.push(fila); avisar('cola');
   const fin = new Promise((ok) => esperas.set(fila.n, ok));
   const envio = vaciar();
@@ -93,10 +95,14 @@ export async function reintentar(n) { const op = lista.find((x) => x.n === n); i
 // Descartar una captura rechazada quita también lo que dependía de ella (su foto).
 export async function descartar(n) { const op = lista.find((x) => x.n === n); if (!op) return; for (const x of lista.filter((y) => y.despuesDe === op.id)) await quitar(x); await quitar(op); avisar('cola'); }
 
+let iniciada = false;
 export async function iniciarCola(uid) {
   usuario = uid;
-  try { lista = await tienda('readonly', (s) => s.getAll()) || []; } catch (e) { lista = []; }
-  addEventListener('online', vaciar); document.addEventListener('visibilitychange', () => { if (!document.hidden && pendientes().length) vaciar(); });
-  setInterval(() => { if (pendientes().some((x) => !x.error)) vaciar(); }, REINTENTO);
-  avisar('cola'); if (pendientes().length) vaciar();
+  if (!iniciada) {
+    iniciada = true;
+    const intentar = () => { if (pendientes().some((x) => !x.error)) vaciar(); };
+    addEventListener('online', intentar); document.addEventListener('visibilitychange', () => { if (!document.hidden) intentar(); }); setInterval(intentar, REINTENTO);
+  }
+  try { const g = await tienda('readonly', (s) => s.getAll()) || []; lista = [...g, ...lista.filter((x) => !g.some((y) => y.n === x.n))]; } catch (e) { /* sin almacén: se manda directo */ }
+  avisar('cola'); if (pendientes().some((x) => !x.error)) vaciar();
 }

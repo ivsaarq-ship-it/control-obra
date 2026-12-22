@@ -1,35 +1,39 @@
 // Arranque, navegación (máximo 4 secciones) y sesión.
 import { sb, mensaje, memoria } from './core/base.js';
 import { obraAbierta } from './core/empresa.js';
+import { almacen } from './core/almacen.js';
+import { iniciarCola, alCambiarCola, porMezclar } from './core/cola.js';
 import { h, icono, hayHoja } from './ui/piezas.js';
+import { refrescar } from './ui/carga.js';
+import { conectarFranja } from './ui/franja.js';
+import { leerTodo } from './modules/tablero/esquema/tablero.js';
+import { conPendientes } from './modules/tablero/reglas/pendientes.js';
 import { pantallaObras } from './modules/obras/pantalla/obras.js';
 import { pantallaTablero } from './modules/tablero/pantalla/tablero.js';
 import { pantallaGastos } from './modules/gastos/pantalla/gastos.js';
 import { pantallaExtras } from './modules/extras/pantalla/extras.js';
+import { abrirRegistrar } from './modules/gastos/pantalla/registrar.js';
 
-const VERSION = '3'; // la sube herramientas/version.mjs junto con la de sw.js
-const $ = (id) => document.getElementById(id);
+const VERSION = '4'; // la sube herramientas/version.mjs junto con la de sw.js
+const $ = (id) => document.getElementById(id), USUARIO = 'co3:usuario';
 const SECCIONES = [['obras', 'Obras', 'casa'], ['tablero', 'Tablero', 'tablero'], ['gastos', 'Gastos y raya', 'gastos'], ['extras', 'Extras', 'extras']];
 let vista = null, turno = 0;
 
-// Cambia el contenido sin perder el campo donde se está escribiendo.
-function pintar(titulo, sub, ...contenido) {
+// Cambia el contenido sin perder el campo donde se está escribiendo. «mas»: lo que abre el botón de tres puntos.
+function pintar({ titulo, sub, mas }, ...contenido) {
   const a = document.activeElement, foco = a && a.id && $('app').contains(a) ? { id: a.id, desde: a.selectionStart, hasta: a.selectionEnd } : null;
-  $('titulo').textContent = titulo; $('sub').textContent = sub || '';
+  $('titulo').textContent = titulo; $('sub').textContent = sub || ''; $('opciones').hidden = !mas; $('opciones').onclick = mas || null;
   $('app').replaceChildren(...contenido.flat(Infinity).filter((x) => x != null && x !== false));
   const otra = foco && $(foco.id);
   if (otra) { otra.focus({ preventScroll: true }); if (foco.desde != null && otra.setSelectionRange) otra.setSelectionRange(foco.desde, foco.hasta); }
 }
 
 const PANTALLAS = {
-  obras: (vigente) => pantallaObras({ pintar, vigente, abrirObra: (o) => { obraAbierta.guardar(o.id); ir('tablero'); } }),
+  obras: (vigente) => pantallaObras({ pintar, vigente, abrirObra: (id) => { obraAbierta.guardar(id); ir('tablero'); } }),
   tablero: (vigente) => pantallaTablero({ pintar, vigente, irObras: () => ir('obras') }),
   gastos: (vigente) => pantallaGastos({ pintar, vigente }),
   extras: (vigente) => pantallaExtras({ pintar, vigente }),
 };
-
-// Registrar gasto todavía no se construye: abre la captura de la app actual con la misma obra.
-function registrar() { memoria.guardar('co2:volverA', { vista: 'compra', t: Date.now() }); location.href = '../v2/'; }
 
 function menu() {
   const botones = () => SECCIONES.map(([v, t, ic]) => h('button', { class: v === vista ? 'on' : null, 'aria-current': v === vista ? 'page' : null, onclick: () => ir(v) }, icono(ic), h('span', {}, t)));
@@ -47,9 +51,9 @@ function ir(v, desdeAtras) {
 addEventListener('popstate', (e) => { const v = (e.state && e.state.vista) || 'obras'; if (vista && v !== vista) ir(v, true); });
 
 function pantallaEntrar() {
-  vista = null; turno++; $('nav').hidden = true; $('mas').hidden = true; $('side').replaceChildren(); document.body.classList.add('sin-menu');
+  vista = null; turno++; $('nav').hidden = true; $('mas').hidden = true; $('franja').hidden = true; $('side').replaceChildren(); document.body.classList.add('sin-menu');
   const correo = h('input', { type: 'email', placeholder: 'tu correo', autocomplete: 'email' }), nota = h('p', { class: 'nota', role: 'status' });
-  pintar('Control de Obra', 'Entrar', h('form', { class: 'tarjeta formulario', novalidate: true, onsubmit: async (e) => {
+  pintar({ titulo: 'Control de Obra', sub: 'Entrar' }, h('form', { class: 'tarjeta formulario', novalidate: true, onsubmit: async (e) => {
     e.preventDefault();
     try {
       const { error } = await sb.auth.signInWithOtp({ email: correo.value.trim(), options: { shouldCreateUser: false, emailRedirectTo: location.href.split('#')[0] } });
@@ -62,16 +66,27 @@ function pantallaEntrar() {
     } }, 'Entrar con huella') : null, nota));
 }
 
-async function arrancar() {
-  try {
-    const { data } = await sb.auth.getSession();
-    if (!data.session) return pantallaEntrar();
-    const v = (history.state && history.state.vista) || 'obras'; // al recargar se queda en la misma sección
-    history.replaceState({ vista: v }, ''); ir(v, true);
-  } catch (e) { pintar('Control de Obra', '', h('div', { class: 'tarjeta' }, h('p', { class: 'error' }, mensaje(e)), h('button', { class: 'btn', onclick: arrancar }, 'Reintentar'))); }
+// Con sesión: se abre la última sección y se cargan las capturas que quedaron en el celular.
+function entrar(uid) {
+  memoria.guardar(USUARIO, uid); almacen.conectar(leerTodo, conPendientes);
+  const v = (history.state && history.state.vista) || 'obras'; history.replaceState({ vista: v }, ''); ir(v, true);
+  iniciarCola(uid).then(() => { if (porMezclar().length) refrescar(); });
 }
-$('mas').onclick = registrar;
-sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN' && !vista) arrancar(); if (ev === 'SIGNED_OUT') { memoria.limpiar('co3:'); pantallaEntrar(); } });
+function salir() { memoria.limpiar('co3:'); almacen.olvidar(); pantallaEntrar(); } // lo que falta por subir se queda guardado
+async function arrancar() {
+  const antes = memoria.leer(USUARIO); if (antes) entrar(antes); // al instante, aunque no haya señal
+  try {
+    const { data, error } = await sb.auth.getSession();
+    if (data.session) { if (data.session.user.id !== antes) { if (antes) { memoria.limpiar('co3:'); almacen.olvidar(); } entrar(data.session.user.id); } }
+    else if (!error) salir();
+    else if (!antes) throw error;
+  } catch (e) { if (!antes) pintar({ titulo: 'Control de Obra' }, h('div', { class: 'tarjeta' }, h('p', { class: 'error' }, mensaje(e)), h('button', { class: 'btn', onclick: arrancar }, 'Reintentar'))); }
+}
+$('mas').onclick = () => abrirRegistrar();
+conectarFranja($('franja'));
+let espera = null; // lo que se sube en segundo plano se confirma con la base sin que haya que recargar
+alCambiarCola((que) => { if (que !== 'subio') return; clearTimeout(espera); espera = setTimeout(() => { if (!almacen.alDia()) refrescar(); }, 500); });
+sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN' && !vista) arrancar(); if (ev === 'SIGNED_OUT') salir(); });
 arrancar();
 
 // Versión nueva: se recarga sola, pero nunca a media captura.

@@ -19,10 +19,10 @@ export async function leerPersonal(empresaId, obraIds) {
 }
 
 // Un día de una persona. valor: 1, 0.5, 0 (faltó) o null (sin marcar). extra: pesos.
-export function ponerAsistencia({ empresaId, obraId, persona, fecha, valor, extra }) {
+export function ponerAsistencia({ empresaId, obraId, persona, fecha, valor, extra }, opciones) {
   const id = `${persona.id}:${fecha}`, titulo = `Asistencia de ${persona.nombre}`;
-  if (valor == null && !extra) return guardar({ id, obraId, titulo, hacer: { tipo: 'quitar', tabla: 'asistencias', donde: { trabajador_id: persona.id, fecha } } });
-  return guardar({ id, obraId, titulo, hacer: { tipo: 'poner', tabla: 'asistencias', conflicto: 'trabajador_id,fecha', fila: { empresa_id: empresaId, proyecto_id: obraId, trabajador_id: persona.id, fecha, valor: valor || 0, extra: extra || 0 } } });
+  if (valor == null && !extra) return guardar({ id, obraId, titulo, hacer: { tipo: 'quitar', tabla: 'asistencias', donde: { trabajador_id: persona.id, fecha } } }, opciones);
+  return guardar({ id, obraId, titulo, hacer: { tipo: 'poner', tabla: 'asistencias', conflicto: 'trabajador_id,fecha', fila: { empresa_id: empresaId, proyecto_id: obraId, trabajador_id: persona.id, fecha, valor: valor || 0, extra: extra || 0 } } }, opciones);
 }
 export async function crearPersona(empresaId, { nombre, sueldo, oficio }) {
   const id = uuid();

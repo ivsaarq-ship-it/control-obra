@@ -1,5 +1,10 @@
 # Resumen · Control de Obra
 
+## Estado (2026-12-22)
+- Sergio usa la v2 en https://control-obra-1dt.pages.dev/v2/. La v3 (interfaz nueva) está en prueba en /v3/, versión 4: registrar gasto en 4 campos, dictado con «Esto entendí», foto del ticket que se lee sola, corregir/cancelar/pagar, raya de la semana y tratos, presupuesto desde Excel, mandar por WhatsApp o Excel, todo funciona sin señal y se sube solo.
+- Base: migraciones hasta 028 aplicadas y probadas. Las cifras de la v3 cuadran al centavo con las de la base.
+- Pendiente de Sergio: probar /v3/ en su celular y decidir si reemplaza a la v2.
+
 ## Estado (2026-11-29)
 - v1 (app actual) sigue publicada e intacta. Respaldo del código: versión 3c221e7 en GitHub.
 - v2 etapa 1 (base de datos): hecha y probada en base local (33 pruebas). Falta aplicarla en Supabase.

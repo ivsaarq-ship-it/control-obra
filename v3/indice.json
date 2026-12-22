@@ -1,69 +1,575 @@
 [
  {
-  "id": "base",
+  "id": "core.almacen",
+  "tipo": "proceso_base",
+  "modulo": "core",
+  "archivo": "core/almacen.js",
+  "depende": [
+   "core.base",
+   "core.cola"
+  ],
+  "contiene": "almacen"
+ },
+ {
+  "id": "core.base",
   "tipo": "proceso_base",
   "modulo": "core",
   "archivo": "core/base.js",
   "depende": [],
-  "contiene": "sb, q, todo, porPartes, cambiar, uuid, mensaje, memoria"
+  "contiene": "memoria, mensaje, porPartes, q, sb, todo, uuid"
  },
  {
-  "id": "empresa",
+  "id": "core.cola",
+  "tipo": "proceso_base",
+  "modulo": "core",
+  "archivo": "core/cola.js",
+  "depende": [
+   "core.base"
+  ],
+  "contiene": "alCambiarCola, descartar, esPasajero, guardar, iniciarCola, pendientes, porMezclar, reintentar, ultimaSubida, vaciar, yaSeLeyo"
+ },
+ {
+  "id": "core.empresa",
   "tipo": "proceso_base",
   "modulo": "core",
   "archivo": "core/empresa.js",
   "depende": [
-   "base"
+   "core.base"
   ],
   "contiene": "leerEmpresa, listaObras, obraAbierta"
  },
  {
-  "id": "fotos",
+  "id": "core.excel",
   "tipo": "proceso_base",
   "modulo": "core",
-  "archivo": "core/fotos.js",
-  "depende": [
-   "base",
-   "formato"
-  ],
-  "contiene": "firmar, subirFoto"
+  "archivo": "core/excel.js",
+  "depende": [],
+  "contiene": "descargar, leerExcel, libreria"
  },
  {
-  "id": "formato",
+  "id": "core.formato",
   "tipo": "proceso_base",
   "modulo": "core",
   "archivo": "core/formato.js",
   "depende": [],
-  "contiene": "n, pesos, porciento, cantidad, centavos, sumar, varios, sinAcentos, hoy, fecha, fechaDia"
+  "contiene": "cantidad, centavos, fecha, fechaDia, hoy, leerDinero, masDias, n, pesos, porciento, sinAcentos, sumar, varios"
  },
  {
-  "id": "parametros",
-  "tipo": "parametro_negocio",
+  "id": "core.fotos",
+  "tipo": "proceso_base",
+  "modulo": "core",
+  "archivo": "core/fotos.js",
+  "depende": [
+   "core.base",
+   "core.cola",
+   "core.formato"
+  ],
+  "contiene": "firmar, guardarFoto, mostrarLocal"
+ },
+ {
+  "id": "core.lector",
+  "tipo": "proceso_base",
+  "modulo": "core",
+  "archivo": "core/lector.js",
+  "depende": [],
+  "contiene": "leerTexto"
+ },
+ {
+  "id": "core.parametros",
+  "tipo": "proceso_base",
   "modulo": "core",
   "archivo": "core/parametros.js",
   "depende": [],
-  "contiene": "límites para verde, amarillo y rojo"
+  "contiene": "PARAMETROS"
  },
  {
-  "id": "piezas",
-  "tipo": "componente_comun",
-  "modulo": "ui",
-  "archivo": "ui/piezas.js",
+  "id": "main",
+  "tipo": "proceso_base",
+  "modulo": "main",
+  "archivo": "main.js",
   "depende": [
-   "fotos"
+   "core.almacen",
+   "core.base",
+   "core.cola",
+   "core.empresa",
+   "extras.pantalla.extras",
+   "gastos.pantalla.gastos",
+   "gastos.pantalla.registrar",
+   "obras.pantalla.obras",
+   "tablero.datos.tablero",
+   "tablero.pantalla.tablero",
+   "tablero.reglas.pendientes",
+   "ui.carga",
+   "ui.franja",
+   "ui.piezas"
   ],
-  "contiene": "h, icono, pastilla, linea, barra, dato, avisar, hoja, hayHoja, foto, verFoto, botonFoto"
+  "contiene": ""
  },
  {
-  "id": "carga",
+  "id": "enviar.pantalla.enviar",
+  "tipo": "pantalla",
+  "modulo": "enviar",
+  "archivo": "modules/enviar/pantalla/enviar.js",
+  "depende": [
+   "core.base",
+   "core.excel",
+   "core.formato",
+   "enviar.reglas.desglose",
+   "tablero.reglas.partidas",
+   "ui.piezas"
+  ],
+  "contiene": "abrirEnviar, compartir, copiar"
+ },
+ {
+  "id": "enviar.reglas.desglose",
+  "tipo": "regla_calculo",
+  "modulo": "enviar",
+  "archivo": "modules/enviar/reglas/desglose.js",
+  "depende": [
+   "core.formato",
+   "gastos.reglas.tipos",
+   "tablero.reglas.partidas"
+  ],
+  "contiene": "desglose, textoGeneral, textoWhatsApp"
+ },
+ {
+  "id": "extras.datos.extras",
+  "tipo": "dato",
+  "modulo": "extras",
+  "archivo": "modules/extras/esquema/extras.js",
+  "depende": [
+   "core.base",
+   "core.cola",
+   "core.formato"
+  ],
+  "contiene": "cobrarExtra, crearExtra, decidirExtra, leerExtras"
+ },
+ {
+  "id": "extras.pantalla.extras",
+  "tipo": "pantalla",
+  "modulo": "extras",
+  "archivo": "modules/extras/pantalla/extras.js",
+  "depende": [
+   "core.base",
+   "core.empresa",
+   "core.formato",
+   "extras.datos.extras",
+   "ui.carga",
+   "ui.piezas"
+  ],
+  "contiene": "pantallaExtras, vistaExtras"
+ },
+ {
+  "id": "gastos.datos.captura",
+  "tipo": "dato",
+  "modulo": "gastos",
+  "archivo": "modules/gastos/esquema/captura.js",
+  "depende": [
+   "core.base",
+   "core.cola"
+  ],
+  "contiene": "cancelarGasto, corregirGasto, pagarCompra, registrarGasto"
+ },
+ {
+  "id": "gastos.datos.gastos",
+  "tipo": "dato",
+  "modulo": "gastos",
+  "archivo": "modules/gastos/esquema/gastos.js",
+  "depende": [
+   "core.base",
+   "core.formato",
+   "gastos.reglas.tipos"
+  ],
+  "contiene": "TIPOS, leerGastos, nombreCompra, recientes"
+ },
+ {
+  "id": "gastos.pantalla.corregir",
+  "tipo": "pantalla",
+  "modulo": "gastos",
+  "archivo": "modules/gastos/pantalla/corregir.js",
+  "depende": [
+   "core.almacen",
+   "core.base",
+   "core.formato",
+   "gastos.datos.captura",
+   "gastos.pantalla.elegirPartida",
+   "gastos.reglas.tipos",
+   "ui.carga",
+   "ui.piezas"
+  ],
+  "contiene": "cancelar, corregir, deLaCompra, pagar"
+ },
+ {
+  "id": "gastos.pantalla.dictar",
+  "tipo": "pantalla",
+  "modulo": "gastos",
+  "archivo": "modules/gastos/pantalla/dictar.js",
+  "depende": [
+   "core.almacen",
+   "core.base",
+   "core.empresa",
+   "core.formato",
+   "gastos.datos.captura",
+   "gastos.pantalla.elegirPartida",
+   "gastos.pantalla.registrar",
+   "gastos.reglas.dictado",
+   "gastos.reglas.sugerencias",
+   "raya.datos.raya",
+   "tablero.datos.tablero",
+   "ui.carga",
+   "ui.piezas"
+  ],
+  "contiene": "abrirDictado, contexto"
+ },
+ {
+  "id": "gastos.pantalla.elegirPartida",
+  "tipo": "pantalla",
+  "modulo": "gastos",
+  "archivo": "modules/gastos/pantalla/elegirPartida.js",
+  "depende": [
+   "gastos.reglas.sugerencias",
+   "ui.piezas"
+  ],
+  "contiene": "elegirPartida"
+ },
+ {
+  "id": "gastos.pantalla.gastos",
+  "tipo": "pantalla",
+  "modulo": "gastos",
+  "archivo": "modules/gastos/pantalla/gastos.js",
+  "depende": [
+   "core.almacen",
+   "core.base",
+   "core.formato",
+   "core.fotos",
+   "gastos.pantalla.corregir",
+   "gastos.reglas.tipos",
+   "raya.pantalla.raya",
+   "raya.reglas.semana",
+   "tablero.reglas.partidas",
+   "ui.carga",
+   "ui.piezas"
+  ],
+  "contiene": "detalleGasto, pantallaGastos, renglon, vistaGastos"
+ },
+ {
+  "id": "gastos.pantalla.registrar",
+  "tipo": "pantalla",
+  "modulo": "gastos",
+  "archivo": "modules/gastos/pantalla/registrar.js",
+  "depende": [
+   "core.almacen",
+   "core.base",
+   "core.empresa",
+   "core.formato",
+   "core.fotos",
+   "core.lector",
+   "gastos.datos.captura",
+   "gastos.pantalla.dictar",
+   "gastos.pantalla.elegirPartida",
+   "gastos.reglas.sugerencias",
+   "gastos.reglas.ticket",
+   "raya.reglas.semana",
+   "ui.carga",
+   "ui.piezas"
+  ],
+  "contiene": "abrirRegistrar, obrasDe, opciones"
+ },
+ {
+  "id": "gastos.reglas.dictado",
+  "tipo": "regla_calculo",
+  "modulo": "gastos",
+  "archivo": "modules/gastos/reglas/dictado.js",
+  "depende": [
+   "core.formato",
+   "gastos.reglas.numeros"
+  ],
+  "contiene": "entender"
+ },
+ {
+  "id": "gastos.reglas.numeros",
+  "tipo": "regla_calculo",
+  "modulo": "gastos",
+  "archivo": "modules/gastos/reglas/numeros.js",
+  "depende": [],
+  "contiene": "MESES, conCifras, montos, plano"
+ },
+ {
+  "id": "gastos.reglas.sugerencias",
+  "tipo": "regla_calculo",
+  "modulo": "gastos",
+  "archivo": "modules/gastos/reglas/sugerencias.js",
+  "depende": [
+   "core.formato",
+   "tablero.reglas.partidas"
+  ],
+  "contiene": "frecuentes, opcionesPartida, partidaDe, sugerirPartida, ultimaPartida"
+ },
+ {
+  "id": "gastos.reglas.ticket",
+  "tipo": "regla_calculo",
+  "modulo": "gastos",
+  "archivo": "modules/gastos/reglas/ticket.js",
+  "depende": [
+   "core.formato",
+   "gastos.reglas.numeros"
+  ],
+  "contiene": "leerTicket"
+ },
+ {
+  "id": "gastos.reglas.tipos",
+  "tipo": "regla_calculo",
+  "modulo": "gastos",
+  "archivo": "modules/gastos/reglas/tipos.js",
+  "depende": [],
+  "contiene": "TIPOS, nombreCompra, recientes"
+ },
+ {
+  "id": "mas.pantalla.mas",
+  "tipo": "pantalla",
+  "modulo": "mas",
+  "archivo": "modules/mas/pantalla/mas.js",
+  "depende": [
+   "core.almacen",
+   "core.base",
+   "core.empresa",
+   "core.formato",
+   "enviar.pantalla.enviar",
+   "enviar.reglas.desglose",
+   "gastos.pantalla.dictar",
+   "obras.pantalla.obras",
+   "presupuesto.pantalla.presupuesto",
+   "raya.pantalla.raya",
+   "ui.carga",
+   "ui.piezas"
+  ],
+  "contiene": "menuGeneral, menuObra"
+ },
+ {
+  "id": "obras.datos.obras",
+  "tipo": "dato",
+  "modulo": "obras",
+  "archivo": "modules/obras/esquema/obras.js",
+  "depende": [
+   "core.base",
+   "core.cola"
+  ],
+  "contiene": "corregirObra, crearObra"
+ },
+ {
+  "id": "obras.pantalla.obras",
+  "tipo": "pantalla",
+  "modulo": "obras",
+  "archivo": "modules/obras/pantalla/obras.js",
+  "depende": [
+   "core.base",
+   "core.formato",
+   "core.fotos",
+   "mas.pantalla.mas",
+   "obras.datos.obras",
+   "tablero.reglas.partidas",
+   "ui.carga",
+   "ui.piezas"
+  ],
+  "contiene": "formularioObra, pantallaObras, tarjeta"
+ },
+ {
+  "id": "obras.reglas.salud",
+  "tipo": "regla_calculo",
+  "modulo": "obras",
+  "archivo": "modules/obras/reglas/salud.js",
+  "depende": [
+   "core.parametros"
+  ],
+  "contiene": "avanceFisico, salud"
+ },
+ {
+  "id": "presupuesto.datos.presupuesto",
+  "tipo": "dato",
+  "modulo": "presupuesto",
+  "archivo": "modules/presupuesto/esquema/presupuesto.js",
+  "depende": [
+   "core.base",
+   "core.cola"
+  ],
+  "contiene": "capitulosDe, guardarPresupuesto"
+ },
+ {
+  "id": "presupuesto.pantalla.presupuesto",
+  "tipo": "pantalla",
+  "modulo": "presupuesto",
+  "archivo": "modules/presupuesto/pantalla/presupuesto.js",
+  "depende": [
+   "core.almacen",
+   "core.base",
+   "core.excel",
+   "core.formato",
+   "presupuesto.datos.presupuesto",
+   "presupuesto.reglas.leerExcel",
+   "ui.carga",
+   "ui.piezas"
+  ],
+  "contiene": "abrirPresupuesto"
+ },
+ {
+  "id": "presupuesto.reglas.leerExcel",
+  "tipo": "regla_calculo",
+  "modulo": "presupuesto",
+  "archivo": "modules/presupuesto/reglas/leerExcel.js",
+  "depende": [],
+  "contiene": "leerPresupuesto"
+ },
+ {
+  "id": "raya.datos.raya",
+  "tipo": "dato",
+  "modulo": "raya",
+  "archivo": "modules/raya/esquema/raya.js",
+  "depende": [
+   "core.base",
+   "core.cola",
+   "core.formato"
+  ],
+  "contiene": "cambiarTrato, corregirPersona, crearPersona, leerPersonal, ponerAsistencia"
+ },
+ {
+  "id": "raya.pantalla.raya",
+  "tipo": "pantalla",
+  "modulo": "raya",
+  "archivo": "modules/raya/pantalla/raya.js",
+  "depende": [
+   "core.almacen",
+   "core.base",
+   "core.formato",
+   "gastos.datos.captura",
+   "gastos.pantalla.registrar",
+   "raya.datos.raya",
+   "raya.reglas.semana",
+   "ui.carga",
+   "ui.piezas"
+  ],
+  "contiene": "abrirRaya"
+ },
+ {
+  "id": "raya.reglas.semana",
+  "tipo": "regla_calculo",
+  "modulo": "raya",
+  "archivo": "modules/raya/reglas/semana.js",
+  "depende": [
+   "core.formato"
+  ],
+  "contiene": "diasDe, faltaTrato, lunesDe, raya, semanaDe"
+ },
+ {
+  "id": "tablero.datos.tablero",
+  "tipo": "dato",
+  "modulo": "tablero",
+  "archivo": "modules/tablero/esquema/tablero.js",
+  "depende": [
+   "core.base",
+   "core.cola",
+   "core.empresa",
+   "core.formato",
+   "extras.datos.extras",
+   "gastos.datos.gastos",
+   "raya.datos.raya"
+  ],
+  "contiene": "guardarAvance, leerTodo"
+ },
+ {
+  "id": "tablero.pantalla.partidas",
+  "tipo": "pantalla",
+  "modulo": "tablero",
+  "archivo": "modules/tablero/pantalla/partidas.js",
+  "depende": [
+   "core.base",
+   "core.formato",
+   "core.fotos",
+   "enviar.pantalla.enviar",
+   "gastos.datos.captura",
+   "gastos.pantalla.elegirPartida",
+   "gastos.pantalla.gastos",
+   "presupuesto.pantalla.presupuesto",
+   "tablero.datos.tablero",
+   "ui.carga",
+   "ui.piezas"
+  ],
+  "contiene": "panelPartida, vistaPartidas"
+ },
+ {
+  "id": "tablero.pantalla.tablero",
+  "tipo": "pantalla",
+  "modulo": "tablero",
+  "archivo": "modules/tablero/pantalla/tablero.js",
+  "depende": [
+   "core.almacen",
+   "core.empresa",
+   "core.formato",
+   "extras.pantalla.extras",
+   "gastos.pantalla.gastos",
+   "gastos.reglas.tipos",
+   "mas.pantalla.mas",
+   "tablero.pantalla.partidas",
+   "tablero.reglas.partidas",
+   "ui.carga",
+   "ui.piezas"
+  ],
+  "contiene": "pantallaTablero"
+ },
+ {
+  "id": "tablero.reglas.partidas",
+  "tipo": "regla_calculo",
+  "modulo": "tablero",
+  "archivo": "modules/tablero/reglas/partidas.js",
+  "depende": [
+   "core.formato",
+   "obras.reglas.salud"
+  ],
+  "contiene": "agrupar, deLaObra, porRevisar, porTipo"
+ },
+ {
+  "id": "tablero.reglas.pendientes",
+  "tipo": "regla_calculo",
+  "modulo": "tablero",
+  "archivo": "modules/tablero/reglas/pendientes.js",
+  "depende": [
+   "core.formato",
+   "gastos.reglas.tipos"
+  ],
+  "contiene": "conPendientes"
+ },
+ {
+  "id": "ui.carga",
   "tipo": "componente_comun",
   "modulo": "ui",
   "archivo": "ui/carga.js",
   "depende": [
-   "piezas",
-   "base"
+   "core.almacen",
+   "core.base",
+   "ui.piezas"
   ],
-  "contiene": "cargar, errorConReintento"
+  "contiene": "errorConReintento, guardado, mostrar, refrescar"
+ },
+ {
+  "id": "ui.franja",
+  "tipo": "componente_comun",
+  "modulo": "ui",
+  "archivo": "ui/franja.js",
+  "depende": [
+   "core.cola",
+   "core.formato",
+   "ui.piezas"
+  ],
+  "contiene": "conectarFranja"
+ },
+ {
+  "id": "ui.piezas",
+  "tipo": "componente_comun",
+  "modulo": "ui",
+  "archivo": "ui/piezas.js",
+  "depende": [
+   "core.fotos"
+  ],
+  "contiene": "avisar, barra, botonFoto, dato, foto, h, hayHoja, hoja, icono, linea, pastilla, preguntar, verFoto"
  },
  {
   "id": "estilos",
@@ -72,163 +578,5 @@
   "archivo": "ui/estilos.css",
   "depende": [],
   "contiene": "colores y diseño"
- },
- {
-  "id": "obras.salud",
-  "tipo": "regla_calculo",
-  "modulo": "obras",
-  "archivo": "modules/obras/reglas/salud.js",
-  "depende": [
-   "parametros"
-  ],
-  "contiene": "salud, avanceFisico"
- },
- {
-  "id": "obras.datos",
-  "tipo": "dato",
-  "modulo": "obras",
-  "archivo": "modules/obras/esquema/obras.js",
-  "depende": [
-   "base",
-   "fotos"
-  ],
-  "contiene": "leerObras, crearObra"
- },
- {
-  "id": "obras.pantalla",
-  "tipo": "pantalla",
-  "modulo": "obras",
-  "archivo": "modules/obras/pantalla/obras.js",
-  "depende": [
-   "piezas",
-   "carga",
-   "formato",
-   "base",
-   "empresa",
-   "obras.salud",
-   "obras.datos"
-  ],
-  "contiene": "pantallaObras, tarjeta"
- },
- {
-  "id": "gastos.datos",
-  "tipo": "dato",
-  "modulo": "gastos",
-  "archivo": "modules/gastos/esquema/gastos.js",
-  "depende": [
-   "base",
-   "formato"
-  ],
-  "contiene": "leerGastos, recientes"
- },
- {
-  "id": "gastos.pantalla",
-  "tipo": "pantalla",
-  "modulo": "gastos",
-  "archivo": "modules/gastos/pantalla/gastos.js",
-  "depende": [
-   "piezas",
-   "carga",
-   "formato",
-   "base",
-   "fotos",
-   "empresa",
-   "tablero.datos",
-   "tablero.partidas",
-   "gastos.datos"
-  ],
-  "contiene": "renglon, detalleGasto, vistaGastos, pantallaGastos"
- },
- {
-  "id": "extras.datos",
-  "tipo": "dato",
-  "modulo": "extras",
-  "archivo": "modules/extras/esquema/extras.js",
-  "depende": [
-   "base",
-   "formato"
-  ],
-  "contiene": "leerExtras, crearExtra, decidirExtra, cobrarExtra"
- },
- {
-  "id": "extras.pantalla",
-  "tipo": "pantalla",
-  "modulo": "extras",
-  "archivo": "modules/extras/pantalla/extras.js",
-  "depende": [
-   "piezas",
-   "carga",
-   "formato",
-   "base",
-   "empresa",
-   "extras.datos"
-  ],
-  "contiene": "vistaExtras, pantallaExtras"
- },
- {
-  "id": "tablero.datos",
-  "tipo": "dato",
-  "modulo": "tablero",
-  "archivo": "modules/tablero/esquema/tablero.js",
-  "depende": [
-   "base",
-   "formato",
-   "gastos.datos",
-   "extras.datos"
-  ],
-  "contiene": "leerTableros, guardarAvance"
- },
- {
-  "id": "tablero.partidas",
-  "tipo": "regla_calculo",
-  "modulo": "tablero",
-  "archivo": "modules/tablero/reglas/partidas.js",
-  "depende": [
-   "obras.salud",
-   "formato"
-  ],
-  "contiene": "agrupar, deLaObra, porTipo, porRevisar"
- },
- {
-  "id": "tablero.panel",
-  "tipo": "pantalla",
-  "modulo": "tablero",
-  "archivo": "modules/tablero/pantalla/partidas.js",
-  "depende": [
-   "piezas",
-   "formato",
-   "base",
-   "fotos",
-   "gastos.pantalla",
-   "tablero.datos"
-  ],
-  "contiene": "vistaPartidas, panelPartida"
- },
- {
-  "id": "tablero.pantalla",
-  "tipo": "pantalla",
-  "modulo": "tablero",
-  "archivo": "modules/tablero/pantalla/tablero.js",
-  "depende": [
-   "piezas",
-   "carga",
-   "formato",
-   "empresa",
-   "tablero.datos",
-   "tablero.partidas",
-   "tablero.panel",
-   "gastos.datos",
-   "gastos.pantalla",
-   "extras.pantalla"
-  ],
-  "contiene": "pantallaTablero"
- },
- {
-  "id": "version",
-  "tipo": "herramienta",
-  "modulo": "herramientas",
-  "archivo": "herramientas/version.mjs",
-  "depende": [],
-  "contiene": "sube la versión y anota huellas en sw.js"
  }
 ]

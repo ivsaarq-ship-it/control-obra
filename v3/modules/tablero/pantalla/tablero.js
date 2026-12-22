@@ -1,14 +1,15 @@
 // Tablero de una obra: Resumen, Partidas, Gastos y raya, Extras.
 import { h, icono, barra, foto, verFoto } from '../../../ui/piezas.js';
 import { pesos, porciento, fecha } from '../../../core/formato.js';
-import { leerEmpresa, listaObras, obraAbierta } from '../../../core/empresa.js';
-import { cargar, errorConReintento } from '../../../ui/carga.js';
-import { leerTableros } from '../esquema/tablero.js';
+import { obraAbierta } from '../../../core/empresa.js';
+import { almacen } from '../../../core/almacen.js';
+import { mostrar, errorConReintento } from '../../../ui/carga.js';
 import { agrupar, deLaObra, porTipo, porRevisar } from '../reglas/partidas.js';
 import { vistaPartidas, panelPartida } from './partidas.js';
-import { recientes } from '../../gastos/esquema/gastos.js';
+import { recientes } from '../../gastos/reglas/tipos.js';
 import { vistaGastos } from '../../gastos/pantalla/gastos.js';
 import { vistaExtras } from '../../extras/pantalla/extras.js';
+import { menuObra } from '../../mas/pantalla/mas.js';
 const PESTANAS = [['resumen', 'Resumen'], ['partidas', 'Partidas'], ['gastos', 'Gastos y raya'], ['extras', 'Extras']];
 const FOTOS_EN_RESUMEN = 12;
 const estado = { obra: null, pestana: 'resumen', filtro: { texto: '', grupo: null } };
@@ -34,35 +35,28 @@ function resumen(d, grupos, ir) {
     d.fotos.length ? h('section', { class: 'tarjeta' }, h('h3', {}, 'Fotos de avance'), h('div', { class: 'fotos' }, d.fotos.slice(0, FOTOS_EN_RESUMEN).map((f) => foto(f.ruta, 'Foto del ' + fecha(f.fecha), () => verFoto(f.ruta, 'Avance del ' + fecha(f.fecha)))))) : null);
 }
 
-export async function pantallaTablero({ pintar, vigente, irObras }) {
-  const otra = () => pantallaTablero({ pintar, vigente, irObras }), id = obraAbierta.leer();
-  if (estado.obra !== id) Object.assign(estado, { obra: id, pestana: 'resumen', filtro: { texto: '', grupo: null } });
+export function pantallaTablero({ pintar, vigente, irObras }) {
   panel = null;
-  const abrirPartida = (d, grupos, gid) => { const g = grupos.find((x) => x.id === gid); if (g) panel = panelPartida(g, d, { recargar: renovar, alCerrar: () => { panel = null; } }); };
-  const leer = async () => {
-    const empresa = await leerEmpresa(), obras = empresa ? await listaObras(empresa.id) : [], obra = obras.find((o) => o.id === id) || obras[0];
-    if (!obra) return null;
-    if (obra.id !== id) { obraAbierta.guardar(obra.id); estado.obra = obra.id; }
-    return (await leerTableros([obra]))[0];
-  };
-  const dibujar = (d, nota) => {
-    if (!d) return pintar('Tablero', '', h('div', { class: 'tarjeta centro' }, h('p', {}, 'Primero crea una obra.'), h('button', { class: 'btn', onclick: irObras }, 'Ir a Obras')));
-    const grupos = agrupar(d), volver = () => dibujar(d, nota), cambiar = (p) => { estado.pestana = p; volver(); scrollTo(0, 0); };
+  const abrirPartida = (d, grupos, gid) => { const g = grupos.find((x) => x.id === gid); if (g) panel = panelPartida(g, d, { alCerrar: () => { panel = null; } }); };
+  const dibujar = (todo, nota) => {
+    const id = obraAbierta.leer(), d = todo.obras.find((x) => x.obra.id === id) || todo.obras[0];
+    if (!d) return pintar({ titulo: 'Tablero' }, h('div', { class: 'tarjeta centro' }, h('p', {}, 'Primero crea una obra.'), h('button', { class: 'btn', onclick: irObras }, 'Ir a Obras')));
+    if (d.obra.id !== id) obraAbierta.guardar(d.obra.id);
+    if (estado.obra !== d.obra.id) Object.assign(estado, { obra: d.obra.id, pestana: 'resumen', filtro: { texto: '', grupo: null } });
+    const grupos = agrupar(d), volver = () => dibujar(almacen.ver(), nota), cambiar = (p) => { estado.pestana = p; volver(); scrollTo(0, 0); };
     const ir = (va) => { if (va.grupo) { cambiar('partidas'); abrirPartida(d, grupos, va.grupo); } else { if (va.pestana === 'gastos') estado.filtro = { texto: '', grupo: va.filtro || null }; cambiar(va.pestana); } };
     const conPartida = grupos.flatMap((p) => p.gastos.map((g) => ({ ...g, grupo: p.id, lugar: p.nombre }))).sort(recientes);
     const sueltos = d.vigente ? d.vigente - grupos.reduce((s, g) => s + g.presupuesto, 0) : 0;
     const vistas = {
       resumen: () => resumen(d, grupos, ir),
-      partidas: () => vistaPartidas(grupos, Math.abs(sueltos) >= 0.01 ? sueltos : 0, (gid) => abrirPartida(d, grupos, gid), () => cambiar('extras')),
-      gastos: () => vistaGastos({ gastos: conPartida, grupos: grupos.filter((g) => g.gastos.length).map((g) => ({ id: g.id, nombre: g.nombre })), filtro: estado.filtro, empresaId: d.obra.empresaId, alCambiar: renovar }),
-      extras: () => vistaExtras({ extras: d.extras, obras: [d.obra], alCambiar: renovar }),
+      partidas: () => vistaPartidas(grupos, Math.abs(sueltos) >= 0.01 ? sueltos : 0, (gid) => abrirPartida(d, grupos, gid), () => cambiar('extras'), d),
+      gastos: () => vistaGastos({ gastos: conPartida, grupos: grupos.filter((g) => g.gastos.length).map((g) => ({ id: g.id, nombre: g.nombre })), filtro: estado.filtro, todo, obras: [d] }),
+      extras: () => vistaExtras({ extras: d.extras, obras: [d.obra] }),
     };
-    pintar(d.obra.nombre, 'Tablero',
+    pintar({ titulo: d.obra.nombre, sub: todo.obras.length > 1 ? 'Tablero · toca ⋯ para cambiar de obra' : 'Tablero', mas: () => menuObra(d, { irObras }) },
       h('div', { class: 'pestanas', role: 'tablist' }, PESTANAS.map(([p, t]) => h('button', { role: 'tab', type: 'button', id: 'p-' + p, 'aria-selected': String(p === estado.pestana), onclick: () => cambiar(p) }, t))),
       nota ? h('p', { class: 'nota' }, nota) : null, h('div', { role: 'tabpanel', 'aria-labelledby': 'p-' + estado.pestana }, vistas[estado.pestana]()));
     if (panel) panel.renovar(grupos.find((g) => g.id === panel.id), d);
   };
-  const opciones = { clave: 'co3:tablero:' + id, vigente, leer, dibujar, esperar: () => pintar('Tablero', '', h('p', { class: 'nota' }, 'Cargando…')), pintarError: (e) => pintar('Tablero', '', errorConReintento(e, otra)) };
-  const renovar = () => cargar({ ...opciones, renovar: true }); // después de guardar algo, sin cerrar el panel abierto
-  return cargar(opciones);
+  return mostrar({ vigente, dibujar, esperar: () => pintar({ titulo: 'Tablero' }, h('p', { class: 'nota' }, 'Cargando…')), pintarError: (e) => pintar({ titulo: 'Tablero' }, errorConReintento(e, () => pantallaTablero({ pintar, vigente, irObras }))) });
 }
