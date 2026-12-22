@@ -14,8 +14,6 @@ export async function porPartes(ids, consulta) {
   const partes = []; for (let i = 0; i < ids.length; i += 100) partes.push(ids.slice(i, i + 100));
   return (await Promise.all(partes.map((p) => todo(() => consulta(p))))).flat();
 }
-// Un cambio que la base no deja hacer puede regresar vacío y sin error: aquí se detecta.
-export async function cambiar(consulta) { const r = await q(consulta.select('id')); if (!r || !r.length) throw new Error('No se guardó: la base no dejó hacer el cambio.'); return r; }
 export function mensaje(e) {
   const m = (e && e.message) || String(e);
   if (/failed to fetch|networkerror|network|load failed/i.test(m) || navigator.onLine === false) return 'Sin conexión. Intenta otra vez con señal.';

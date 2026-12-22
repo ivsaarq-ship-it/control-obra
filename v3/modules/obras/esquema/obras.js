@@ -1,36 +1,10 @@
-// Lee y crea obras. Los totales salen de las vistas de la base; aquí solo se juntan por obra.
-import { sb, q, uuid } from '../../../core/base.js';
-import { firmar } from '../../../core/fotos.js';
-const num = (x) => Number(x || 0);
-
-export async function leerObras(empresaId) {
-  const proyectos = await q(sb.from('proyectos').select('id,nombre,ubicacion,creado_en').eq('empresa_id', empresaId).is('archivado_en', null).order('creado_en'));
-  const ids = proyectos.map((p) => p.id);
-  if (!ids.length) return [];
-  const [finanzas, costos, avances, sinCompra, fotos] = await Promise.all([
-    q(sb.from('v_proyecto_finanzas').select('proyecto_id,presupuesto_vigente').in('proyecto_id', ids)),
-    q(sb.from('v_costo_concepto').select('proyecto_id,concepto_id,presupuesto,costo').in('proyecto_id', ids)),
-    q(sb.from('v_avance_concepto').select('proyecto_id,concepto_id,avance_real').in('proyecto_id', ids)),
-    // Pagos a proveedor por contrato (sin compra): v_costo_concepto no los incluye.
-    q(sb.from('pagos').select('proyecto_id,monto').in('proyecto_id', ids).is('compra_id', null).is('cancelado_en', null)),
-    // La portada es un adorno: si falla, la obra se muestra igual.
-    q(sb.from('fotos_obra').select('proyecto_id,ruta').in('proyecto_id', ids).eq('tipo', 'avance').is('cancelado_en', null).order('fecha', { ascending: false }).order('creado_en', { ascending: false }).limit(200)).catch(() => []),
-  ]);
-  const portada = {};
-  for (const f of fotos) portada[f.proyecto_id] ||= f.ruta;
-  const urls = await firmar(Object.values(portada));
-  return proyectos.map((p) => {
-    const suyo = (x) => x.proyecto_id === p.id, avance = Object.fromEntries(avances.filter(suyo).map((a) => [a.concepto_id, a.avance_real]));
-    const c = costos.filter(suyo);
-    return { id: p.id, nombre: p.nombre, ubicacion: p.ubicacion, foto: urls[portada[p.id]] || null,
-      presupuesto: num((finanzas.find(suyo) || {}).presupuesto_vigente),
-      gastado: c.reduce((s, x) => s + num(x.costo), 0) + sinCompra.filter(suyo).reduce((s, x) => s + num(x.monto), 0),
-      conceptos: c.map((x) => ({ id: x.concepto_id, presupuesto: num(x.presupuesto), avance: num(avance[x.concepto_id]) })) };
-  });
-}
-
+// Crear, corregir y archivar obras. Sus totales salen de todo lo que ya se leyó (tablero).
+import { uuid } from '../../../core/base.js';
+import { guardar } from '../../../core/cola.js';
 export async function crearObra(empresaId, { nombre, ubicacion }) {
   const id = uuid();
-  await q(sb.from('proyectos').insert({ id, empresa_id: empresaId, nombre, ubicacion: ubicacion || null }));
-  return id;
+  return { id, listo: await guardar({ id, obraId: id, titulo: 'Obra ' + nombre, hacer: { tipo: 'crear', tabla: 'proyectos', fila: { id, empresa_id: empresaId, nombre, ubicacion: ubicacion || null } } }) };
 }
+const cambiar = (id, titulo, fila) => guardar({ id: uuid(), obraId: id, titulo, hacer: { tipo: 'cambiar', tabla: 'proyectos', clave: id, fila } });
+export const corregirObra = (id, { nombre, ubicacion }) => cambiar(id, 'Cambios de ' + nombre, { nombre, ubicacion: ubicacion || null });
+export const archivarObra = (id, nombre) => cambiar(id, 'Archivar ' + nombre, { archivado_en: new Date().toISOString() });

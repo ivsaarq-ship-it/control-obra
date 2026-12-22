@@ -1,5 +1,6 @@
 // Fotos: enlaces temporales para verlas y subida desde el celular (se achican antes de mandar).
-import { sb, q, uuid } from './base.js';
+import { sb, uuid } from './base.js';
+import { guardar } from './cola.js';
 import { hoy } from './formato.js';
 const DURA = 3600, listas = new Map();
 let lote = null; // las fotos que se piden al mismo tiempo van en una sola consulta
@@ -25,11 +26,13 @@ async function achicar(archivo, max = 1600) {
   c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
   return new Promise((ok) => c.toBlob((b) => ok(b || archivo), 'image/jpeg', 0.8));
 }
-// tipo: avance (con concepto) o ticket (con compra)
-export async function subirFoto({ empresaId, obraId, archivo, tipo, conceptoId, compraId }) {
-  const id = uuid(), ruta = `${empresaId}/${obraId}/${id}.jpg`;
-  const { error } = await sb.storage.from('fotos').upload(ruta, await achicar(archivo), { contentType: 'image/jpeg', upsert: false });
-  if (error) throw error;
-  await q(sb.from('fotos_obra').insert({ id, empresa_id: empresaId, proyecto_id: obraId, tipo, concepto_id: conceptoId || null, compra_id: compraId || null, ruta, fecha: hoy() }));
+// Una foto recién tomada se ve de inmediato, aunque todavía no se suba.
+export const mostrarLocal = (ruta, archivo) => listas.set(ruta, { url: URL.createObjectURL(archivo), hasta: Infinity });
+// tipo: avance (con concepto) o ticket (con compra o pago). despuesDe: el registro que tiene que subir antes que su foto.
+export async function guardarFoto({ empresaId, obraId, archivo, tipo, conceptoId, compraId, pagoId, despuesDe, titulo }) {
+  const id = uuid(), ruta = `${empresaId}/${obraId}/${id}.jpg`, chica = await achicar(archivo);
+  mostrarLocal(ruta, chica);
+  await guardar({ id, obraId, titulo: titulo || 'Foto', archivo: chica, despuesDe: despuesDe || null, hacer: { tipo: 'foto',
+    fila: { id, empresa_id: empresaId, proyecto_id: obraId, tipo, concepto_id: conceptoId || null, compra_id: compraId || null, pago_id: pagoId || null, ruta, fecha: hoy() } } }, { segundoPlano: true });
   return ruta;
 }
