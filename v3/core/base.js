@@ -1,0 +1,18 @@
+// Conexión con la base (la misma de la v2, con la misma sesión) y errores en palabras claras.
+export const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.co', 'sb_publishable_5TKGusExaCXy3lBD4C-scg_rTn0rZhA', {
+  auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
+});
+export async function q(consulta) { const { data, error } = await consulta; if (error) throw error; return data; }
+export const uuid = () => crypto.randomUUID();
+export function mensaje(e) {
+  const m = (e && e.message) || String(e);
+  if (/failed to fetch|networkerror|network|load failed/i.test(m) || navigator.onLine === false) return 'Sin conexión. Intenta otra vez con señal.';
+  if (/row-level security|permission denied|JWT/i.test(m)) return 'No tienes permiso o se cerró tu sesión.';
+  return m;
+}
+// Memoria del celular. «co2:» es la de la app actual: se comparte la obra abierta entre las dos.
+export const memoria = {
+  leer(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
+  guardar(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* sin espacio */ } },
+  quitar(k) { try { localStorage.removeItem(k); } catch (e) { /* sin acceso */ } },
+};

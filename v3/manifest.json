@@ -1,0 +1,16 @@
+{
+  "id": "/control-obra/v3/",
+  "name": "Control de Obra (prueba)",
+  "short_name": "Obra prueba",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f1f4f8",
+  "theme_color": "#0f5e9c",
+  "lang": "es-MX",
+  "icons": [
+    { "src": "../iconos/icono-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "../iconos/icono-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "../iconos/icono-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

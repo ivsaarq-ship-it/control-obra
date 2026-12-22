@@ -1,6 +1,6 @@
 # Plan de rediseño · Control de Obra (propuesta, sin código)
 
-Estado: por aprobar por Sergio. Base revisada: `main` v97 (127 pruebas de pantalla pasan).
+Estado: aprobado por Sergio el 21 de diciembre de 2026. Hecho: paso 1 (Obras y navegación), sin publicar.
 
 ## Cómo se construye sin romper nada
 - La interfaz nueva va en una carpeta aparte (`v3/`). La v97 (`v2/`) sigue funcionando igual hasta que Sergio apruebe el cambio.
@@ -33,10 +33,10 @@ Salen de la vista (los datos no se borran): inventario de materiales, proveedore
 7. Editar: se corrige directo en pantalla. Por dentro se cancela el registro con motivo y se crea el corregido, porque la base no deja editar pagos. El historial queda completo.
 8. Subir Excel: se reutiliza el lector que ya existe para presupuestos de proveedor (`leerArchivoPresupuesto`), con vista previa antes de guardar. Falta que reconozca los capítulos.
 9. Editar el presupuesto ya congelado crea una versión nueva sola (`nueva_version_presupuesto`), sin que Sergio lo note.
+10. No se pide precio de venta. La utilidad se lee como lo que queda del presupuesto (Excel más extras aprobados).
 
-## Cambios a la base (requieren permiso de Sergio)
-- `cambios`: agregar cuándo y cuánto se cobró, para el estatus «Cobrado». Hoy solo hay pendiente, aprobado y rechazado.
-- Nada más es indispensable para las 3 pantallas.
+## Cambios a la base
+- Hecho (026): `cambios.cobrado_en`, la fecha de cobro. «Cobrado» es un extra aprobado con fecha; las sumas no cambian.
 
 ## Orden
 1. Obras + navegación. 2. Partidas con panel lateral. 3. Botón Registrar. 4. Gastos y raya. 5. Subir y editar Excel. 6. Resumen. 7. Extras. 8. Mandar en Excel. 9. Prueba de Sergio y cambio de la v2 a la v3.

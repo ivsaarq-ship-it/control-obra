@@ -5,9 +5,12 @@
 - Una sola pregunta concreta si hace falta decidir algo.
 
 # Contexto del proyecto
-Control de Obra: app web privada (PWA) de un solo usuario, Sergio, para llevar costos, compras, materiales, personal y avance de obras en el celular. Sergio no es programador. Se publica como sitio estático (GitHub Pages, `.nojekyll`); los datos viven en Supabase.
+Control de Obra: app web privada (PWA) de un solo usuario, Sergio, para llevar costos, compras, materiales, personal y avance de obras en el celular. Sergio no es programador. Se publica como sitio estático (GitHub Pages, `.nojekyll`); Sergio la abre en https://control-obra-1dt.pages.dev/v2/ (Cloudflare), que copia sola lo publicado en GitHub. Los datos viven en Supabase.
+
+El repositorio es público: nunca subir datos reales (pagos, nombres, fotos).
 
 - `index.html` en la raíz: v1, la app anterior. Sigue publicada; no tocar salvo que se pida.
+- `v3/`: la interfaz nueva en construcción, pantalla por pantalla (ver `v3/ARQUITECTURA.md` y `docs/plan-rediseno.md`). No reemplaza a la v2 hasta que Sergio lo apruebe.
 - `v2/`: la app actual. `app.js` (pantallas y lógica), `voz.js` (captura por voz), `excel.js` (exportar presupuesto), `sw.js` (caché offline).
 - `v2/sql/NNN_*.sql`: migraciones de Supabase, numeradas y aplicadas en orden. Cada cambio de base va en un archivo nuevo; no editar los ya aplicados. Aplicarlas en Supabase real requiere autorización de Sergio.
 - `v2/pruebas/`: `correr.sh` corre todas las migraciones y las pruebas `pruebas_NNN.sql` en un Postgres local limpio; `pantallas.test.cjs` y `voz.test.mjs` prueban la interfaz y la voz con Node.

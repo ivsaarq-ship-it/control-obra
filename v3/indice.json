@@ -1,0 +1,76 @@
+[
+ {
+  "id": "base",
+  "tipo": "proceso_base",
+  "modulo": "core",
+  "archivo": "core/base.js",
+  "depende": [],
+  "contiene": "sb, q, uuid, mensaje, memoria"
+ },
+ {
+  "id": "formato",
+  "tipo": "proceso_base",
+  "modulo": "core",
+  "archivo": "core/formato.js",
+  "depende": [],
+  "contiene": "n, pesos, porciento"
+ },
+ {
+  "id": "parametros",
+  "tipo": "parametro_negocio",
+  "modulo": "core",
+  "archivo": "core/parametros.js",
+  "depende": [],
+  "contiene": "límites para verde, amarillo y rojo"
+ },
+ {
+  "id": "piezas",
+  "tipo": "componente_comun",
+  "modulo": "ui",
+  "archivo": "ui/piezas.js",
+  "depende": [],
+  "contiene": "h, icono, pastilla, barra, avisar, hoja"
+ },
+ {
+  "id": "estilos",
+  "tipo": "componente_comun",
+  "modulo": "ui",
+  "archivo": "ui/estilos.css",
+  "depende": [],
+  "contiene": "colores y diseño"
+ },
+ {
+  "id": "obras.salud",
+  "tipo": "regla_calculo",
+  "modulo": "obras",
+  "archivo": "modules/obras/reglas/salud.js",
+  "depende": [
+   "parametros"
+  ],
+  "contiene": "salud, avanceFisico"
+ },
+ {
+  "id": "obras.datos",
+  "tipo": "dato",
+  "modulo": "obras",
+  "archivo": "modules/obras/esquema/obras.js",
+  "depende": [
+   "base"
+  ],
+  "contiene": "leerEmpresa, leerObras, crearObra, copia"
+ },
+ {
+  "id": "obras.pantalla",
+  "tipo": "pantalla",
+  "modulo": "obras",
+  "archivo": "modules/obras/pantalla/obras.js",
+  "depende": [
+   "piezas",
+   "formato",
+   "base",
+   "obras.salud",
+   "obras.datos"
+  ],
+  "contiene": "pantallaObras, tarjeta"
+ }
+]

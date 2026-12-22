@@ -1,0 +1,9 @@
+{
+  "dato": "modules/<modulo>/esquema",
+  "regla_calculo": "modules/<modulo>/reglas",
+  "pantalla": "modules/<modulo>/pantalla",
+  "componente_comun": "ui",
+  "proceso_base": "core",
+  "parametro_negocio": "core/parametros.js",
+  "prueba": "modules/<modulo>/pruebas, o tests si cruza módulos"
+}
