@@ -1,7 +1,7 @@
 // Abre la app al instante con la copia guardada en el celular y la renueva por detrás; nunca se queda en la portada.
 // La librería de Supabase (otro dominio, versión fija) también se guarda.
 // Al publicar cambios: subir el número de CACHE (la app abierta se recarga sola con la versión nueva).
-const CACHE = 'co2-v96', LIBS = 'co2-libs-v1', BASE = ['./', 'index.html', 'app.js', 'voz.js', 'excel.js', 'manifest.json'];
+const CACHE = 'co2-v97', LIBS = 'co2-libs-v1', BASE = ['./', 'index.html', 'app.js', 'voz.js', 'excel.js', 'manifest.json'];
 const LIBRERIA = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js'; // la misma que index.html
 const ESPERA = 12000; // sin copia guardada: máximo de espera antes de mostrar "Reintentar"
 
