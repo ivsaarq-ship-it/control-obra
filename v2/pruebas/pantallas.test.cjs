@@ -604,6 +604,27 @@ ok(await p.isVisible('text=Le has dado más (40%) de lo que ha avanzado (25%)'),
   p = await pagina({ user: { id: 'u1' } }, null, { vista: 'cajas', tab: null });
   await p.waitForSelector('text=Meter dinero', { timeout: 8000 }).catch(() => {});
   ok(await p.isVisible('text=Meter dinero'), 'al actualizar, vuelve a la misma pantalla (no a Inicio)');
+  // Costo por concepto: cada concepto se despliega con sus compras y pagos (sin cancelados).
+  await p.close();
+  p = await pagina({ user: { id: 'u1' } });
+  await p.waitForSelector('nav >> text=Inicio');
+  await p.evaluate(() => {
+    const db = window.__db, pr = db.proyectos[0].id, em = db.empresas[0].id;
+    db.v_costo_concepto = [{ proyecto_id: pr, concepto_id: 'k1', concepto: 'Concreto', etapa: 'obra_negra', orden: 3, costo: 1660, presupuesto: 5000 }, { proyecto_id: pr, concepto_id: null, concepto: 'Sin concepto', etapa: 'sin_concepto', orden: 99, costo: 250, presupuesto: 0 }];
+    db.proveedores.push({ id: 'pd', empresa_id: em, nombre: 'Ferrosa' });
+    db.compras = [{ id: 'd1', proyecto_id: pr, proveedor_id: 'pd', fecha: '2026-12-03', folio: '77', notas: 'Para el firme', precios_incluyen_iva: false, tasa_iva: 0.16, estado: 'abierta' }, { id: 'd2', proyecto_id: pr, fecha: '2026-12-04', precios_incluyen_iva: true, estado: 'cancelada' }, { id: 'd3', proyecto_id: pr, fecha: '2026-12-05', precios_incluyen_iva: true, estado: 'abierta' }];
+    db.compra_lineas = [{ compra_id: 'd1', concepto_id: 'k1', descripcion: 'Grava', cantidad: 2, unidad: 'm3', importe: 1000 }, { compra_id: 'd2', concepto_id: 'k1', descripcion: 'Cancelada', cantidad: 1, importe: 9 }, { compra_id: 'd1', concepto_id: 'k1', descripcion: 'Renglón anulado', cantidad: 1, importe: 9, cancelado_en: '2026-12-04' }, { compra_id: 'd3', concepto_id: null, descripcion: 'Agua', cantidad: 1, importe: 250 }];
+    db.trabajadores.push({ id: 'td', empresa_id: em, nombre: 'Isaac Prueba' }); db.contratos_mano_obra.push({ id: 'cd', proyecto_id: pr, trabajador_id: 'td' });
+    db.pagos_mano_obra = [{ contrato_id: 'cd', concepto_id: 'k1', fecha: '2026-12-11', tipo: 'raya', monto: 500 }, { contrato_id: 'cd', concepto_id: 'k1', fecha: '2026-12-11', tipo: 'raya', monto: 9, cancelado_en: '2026-12-12' }];
+  });
+  await p.click('nav >> text=Más').then(() => p.click('.panel-menu >> text=Corte del día')); await p.click('nav >> text=Inicio');
+  const cc = p.locator('details.per', { has: p.locator('summary:has-text("Obra negra")') }).filter({ hasText: 'Concreto' }).first();
+  await cc.locator('summary').click(); await cc.locator('text=Total · 2 gasto(s)').waitFor({ timeout: 5000 });
+  const tx = await cc.innerText();
+  ok(['Grava', '$1,160.00', '03/12 · Compra', 'Ferrosa · 2 m3 · Folio 77 · Para el firme', 'Isaac Prueba', '11/12 · Mano de obra', '$500.00', 'de $5,000.00'].every((t) => tx.includes(t)) && (tx.match(/\$1,660\.00/g) || []).length === 2 && !/Cancelada|anulado/.test(tx), 'costo por concepto: se despliega con cada gasto y el total cuadra');
+  await cap(p, 'concepto_desplegado');
+  const sc = p.locator('details.per:has(summary:has-text("Sin concepto"))').first(); await sc.locator('summary').click(); await sc.locator('text=Agua').waitFor({ timeout: 5000 });
+  ok((await sc.innerText()).includes('Total · 1 gasto(s)'), 'costo por concepto: también lista lo que no tiene concepto');
   ok(errores.length === 0, 'sin errores en la página' + (errores.length ? ': ' + errores.join(' | ') : ''));
   await nav.close(); servidor.close();
   console.log(n + ' pruebas de pantallas OK');

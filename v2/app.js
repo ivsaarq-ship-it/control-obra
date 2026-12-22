@@ -6,7 +6,7 @@ const sb = window.supabase.createClient('https://idqajsltwhhpfhfbvcfm.supabase.c
   auth: { experimental: { passkey: true }, persistSession: true, detectSessionInUrl: true },
 });
 
-const VERSION = 'v96'; // súbela junto con CACHE en sw.js
+const VERSION = 'v97'; // súbela junto con CACHE en sw.js
 // ───────── Ayudas ─────────
 // Nombre de cada sección: el que la empresa haya puesto en el menú ☰, o el de fábrica.
 const et = (txt) => (est.empresa && est.empresa.etiquetas && est.empresa.etiquetas[txt]) || txt;
@@ -929,6 +929,47 @@ async function leerPresupuestoProveedor(f, pv, k, clave) {
 }
 window.__pruebas = { analizarFilas, analizarTexto, interpretarVoz: (t) => interpretarVoz(t) };
 
+// Un concepto con su costo; al abrirlo carga y muestra cada compra y pago de mano de obra que lo forman.
+async function gastosDeConcepto(pid, conceptoId) {
+  const delConcepto = (p) => conceptoId ? p.eq('concepto_id', conceptoId) : p.is('concepto_id', null);
+  const [compras, contratos, provs, trabs] = await Promise.all([
+    q(sb.from('compras').select('id,fecha,folio,notas,proveedor_id,precios_incluyen_iva,tasa_iva').eq('proyecto_id', pid).neq('estado', 'cancelada')),
+    q(sb.from('contratos_mano_obra').select('id,trabajador_id').eq('proyecto_id', pid)),
+    q(sb.from('proveedores').select('id,nombre').eq('empresa_id', est.empresa.id)),
+    q(sb.from('trabajadores').select('id,nombre').eq('empresa_id', est.empresa.id)),
+  ]);
+  const compra = Object.fromEntries(compras.map((c) => [c.id, c])), prov = Object.fromEntries(provs.map((x) => [x.id, x.nombre]));
+  const trab = Object.fromEntries(trabs.map((x) => [x.id, x.nombre])), quien = Object.fromEntries(contratos.map((k) => [k.id, trab[k.trabajador_id]]));
+  const [lineas, pagos] = await Promise.all([
+    compras.length ? q(delConcepto(sb.from('compra_lineas').select('compra_id,descripcion,cantidad,unidad,importe')).in('compra_id', Object.keys(compra)).is('cancelado_en', null)) : [],
+    contratos.length ? q(delConcepto(sb.from('pagos_mano_obra').select('fecha,contrato_id,tipo,monto,notas')).in('contrato_id', Object.keys(quien)).is('cancelado_en', null)) : [],
+  ]);
+  return [
+    ...lineas.map((l) => { const c = compra[l.compra_id]; return { fecha: c.fecha, tipo: 'Compra', que: l.descripcion || 'Compra',
+      monto: Math.round(n(l.importe) * (c.precios_incluyen_iva ? 1 : 1 + n(c.tasa_iva)) * 100) / 100,
+      datos: [prov[c.proveedor_id] || 'Sin proveedor', n(l.cantidad) !== 1 ? cant(l.cantidad) + ' ' + (l.unidad || '') : null, c.folio ? 'Folio ' + c.folio : null, c.notas] }; }),
+    ...pagos.map((x) => ({ fecha: x.fecha, tipo: 'Mano de obra', que: quien[x.contrato_id] || 'Persona', monto: n(x.monto), datos: [x.tipo, x.notas] })),
+  ].sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
+}
+function conceptoDesplegable(c, pid) {
+  const det = h('div', { class: 'det' });
+  let cargado = false;
+  const cargar = async () => {
+    if (cargado) return; cargado = true;
+    det.replaceChildren(h('p', { class: 'mu' }, 'Cargando gastos…'));
+    try {
+      const gastos = await gastosDeConcepto(pid, c.concepto_id);
+      det.replaceChildren(...(gastos.length ? gastos.map((g) => h('div', { class: 'mov' },
+        h('span', {}, h('b', {}, g.que), h('div', { class: 'mu' }, `${fechaCorta(g.fecha)} · ${g.tipo}`), h('div', { class: 'mu' }, g.datos.filter(Boolean).join(' · '))), dinero(g.monto)))
+        : [h('p', { class: 'mu' }, 'Sin gastos todavía.')]),
+      h('div', { class: 'row' }, h('b', {}, `Total · ${gastos.length} gasto(s)`), dinero(gastos.reduce((s, g) => s + g.monto, 0), 'b')));
+    } catch (e) { cargado = false; det.replaceChildren(h('p', { class: 'error' }, mensaje(e)), h('button', { class: 'btn o2 chico', onclick: cargar }, 'Reintentar')); }
+  };
+  return h('details', { class: 'per', ontoggle: (ev) => { if (ev.target.open) cargar(); } },
+    h('summary', {}, h('span', {}, h('b', {}, c.concepto), h('div', { class: 'mu' }, [ETAPAS[c.etapa], c.costo_m2 != null ? fmt(c.costo_m2) + ' / m²' : null].filter(Boolean).join(' · '))),
+      h('span', { class: 'df' }, dinero(c.costo, 'b'), n(c.presupuesto) ? h('div', { class: 'mu' }, 'de ' + fmt(c.presupuesto)) : null)), det);
+}
+
 // ───────── Inicio ─────────
 async function pantallaInicio() {
   const __v = est.vista; // si cambias de pantalla mientras carga, esta ya no se pinta
@@ -993,10 +1034,8 @@ async function pantallaInicio() {
       h('span', { style: 'text-align:right' }, dinero(e.costo), m2 > 0 ? h('div', { class: 'mu' }, fmt(e.costo_m2) + ' / m²') : null))),
     m2 > 0 ? h('div', { class: 'mov' }, h('span', { class: 'mu' }, 'Pagado por m²'), porM2(f.pagado)) : null);
   const conCosto = conceptos.filter((c) => n(c.costo) || n(c.presupuesto)).sort((a2, b2) => a2.orden - b2.orden);
-  const tablaConceptos = conCosto.length ? h('div', { class: 'c', style: 'overflow-x:auto' }, h('h3', {}, 'Costo por concepto'), h('table', {},
-    h('thead', {}, h('tr', {}, h('th', {}, 'Concepto'), h('th', {}, 'Etapa'), h('th', { class: 'n' }, 'Costo'), h('th', { class: 'n' }, 'Por m²'), h('th', { class: 'n solo-pc' }, 'Presupuesto'))),
-    h('tbody', {}, conCosto.map((c) => h('tr', {}, h('td', {}, c.concepto), h('td', { class: 'mu' }, ETAPAS[c.etapa] || ''),
-      h('td', { class: 'n' }, dinero(c.costo)), h('td', { class: 'n' }, c.costo_m2 != null ? dinero(c.costo_m2) : '—'), h('td', { class: 'n solo-pc' }, dinero(c.presupuesto))))))) : null;
+  const tablaConceptos = conCosto.length ? h('div', { class: 'c', style: 'display:grid;gap:8px' }, h('h3', { style: 'margin:0' }, 'Costo por concepto'),
+    h('p', { class: 'mu', style: 'margin:0' }, 'Toca un concepto para ver cada gasto.'), conCosto.map((c) => conceptoDesplegable(c, pid))) : null;
 
   const estadoCompra = (c) => n(c.anticipo_sin_recibir) > 0 ? ['Anticipo', 't3'] : n(c.por_pagar) <= 0 ? ['Pagada', 't1'] : n(c.pagado) !== 0 ? ['Pago parcial', 't2'] : ['Por pagar', 't4'];
   const suma = (k) => compras.reduce((s, c) => s + n(c[k]), 0);
