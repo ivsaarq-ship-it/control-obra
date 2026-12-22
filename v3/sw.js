@@ -1,7 +1,7 @@
 // Guarda la app completa en el celular para abrirla al instante y sin señal.
 // Cada versión se instala entera o no se instala: se revisa la huella de cada archivo, así nunca se mezclan versiones.
 // VERSION y ARCHIVOS los escribe herramientas/version.mjs; no se editan a mano.
-const VERSION = '2';
+const VERSION = '3';
 const ARCHIVOS = {
   'index.html': '5234aa23c2ee8961',
   'manifest.json': 'fd2236999899f918',
@@ -11,7 +11,7 @@ const ARCHIVOS = {
   'core/formato.js': '61e62a6149d8eb42',
   'core/fotos.js': '9df03981135b90cb',
   'core/parametros.js': '269c42a2f169c309',
-  'main.js': '5dce02540ddadfd8',
+  'main.js': '41f2ee161e50b5df',
   'modules/extras/esquema/extras.js': 'de45261368d4e2fd',
   'modules/extras/pantalla/extras.js': 'e3a15efedf48d3d8',
   'modules/gastos/esquema/gastos.js': '01ffa65bcc7022a6',
@@ -42,7 +42,7 @@ async function instalar() {
 }
 self.addEventListener('install', (e) => {
   e.waitUntil(instalar().then(() => self.skipWaiting()).catch(async (x) => { await caches.delete(CACHE); throw x; }));
-  caches.open(LIBS).then((c) => c.match(LIBRERIA).then((g) => g || c.add(new Request(LIBRERIA, { mode: 'no-cors' })))).catch(() => {});
+  caches.open(LIBS).then((c) => c.match(LIBRERIA).then((g) => g || c.add(LIBRERIA))).catch(() => {}); // sin «no-cors»: esas respuestas no se dejan guardar aquí
 });
 // Solo borra copias viejas de esta app (el dominio se comparte con otras).
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('co3-') && k !== CACHE && k !== LIBS).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });

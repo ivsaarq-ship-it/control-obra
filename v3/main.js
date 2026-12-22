@@ -7,7 +7,7 @@ import { pantallaTablero } from './modules/tablero/pantalla/tablero.js';
 import { pantallaGastos } from './modules/gastos/pantalla/gastos.js';
 import { pantallaExtras } from './modules/extras/pantalla/extras.js';
 
-const VERSION = '2'; // la sube herramientas/version.mjs junto con la de sw.js
+const VERSION = '3'; // la sube herramientas/version.mjs junto con la de sw.js
 const $ = (id) => document.getElementById(id);
 const SECCIONES = [['obras', 'Obras', 'casa'], ['tablero', 'Tablero', 'tablero'], ['gastos', 'Gastos y raya', 'gastos'], ['extras', 'Extras', 'extras']];
 let vista = null, turno = 0;

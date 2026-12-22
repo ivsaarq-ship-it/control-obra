@@ -194,8 +194,8 @@ let total = 0; const ok = (c, m) => { if (!c) throw new Error('FALLÓ: ' + m); t
     ok(sw.match(/VERSION = '(\d+)'/)[1] === String(leer('main.js')).match(/VERSION = '(\d+)'/)[1], 'versión igual en main.js y sw.js');
     ok(String(leer('index.html')).match(LIBRERIA)[0] === sw.match(LIBRERIA)[0], 'la librería guardada es la misma que usa la app');
     const ctx = await contexto({ sw: 'allow' }), p = await abrir({ ctx }); await p.waitForSelector('.cifra');
-    await p.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 15000 }); await p.reload(); await p.waitForSelector('.cifra');
-    await ctx.setOffline(true); await p.reload(); await p.waitForSelector('.obra-t'); ok(await p.locator('.obra-t').count() === 4, 'sin internet: la app abre completa desde el celular'); await ctx.setOffline(false); await ctx.close();
+    await p.waitForFunction(async () => navigator.serviceWorker.controller && (await (await caches.open('co3-libs-v1')).keys()).length === 1, null, { timeout: 15000 });
+    await ctx.setOffline(true); await p.reload(); await p.waitForSelector('.obra-t'); ok(await p.locator('.obra-t').count() === 4, 'sin internet: con haberla abierto una sola vez, la app abre completa desde el celular'); await ctx.setOffline(false); await ctx.close();
     danar = 'ui/piezas.js'; const c2 = await contexto({ sw: 'allow' }), p2 = await abrir({ ctx: c2 }); await p2.waitForSelector('.cifra'); await p2.waitForTimeout(1200);
     ok(await p2.evaluate(async () => !(await caches.keys()).some((x) => x.startsWith('co3-v')) && !navigator.serviceWorker.controller), 'publicación a medias: no se guarda una versión mezclada'); danar = null;
     await p2.reload(); await p2.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 15000 }); ok(true, 'al completarse la publicación, la siguiente vez sí se instala'); await c2.close();
